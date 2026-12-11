@@ -1,0 +1,541 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>nes-racing: kart and driver model</title>
+<!--
+  A low-poly kart and driver for designing the race's kart sprites. The model is built from
+  simple shapes in three colours (black, white, the driver's kart colour). The sheet renders
+  it the way tools/gfx.py makes the sprites: the five in-game views at the five in-game sizes,
+  supersampled 4x4, snapped to the three colours, outlined in black from 24 px wide up.
+  Open it straight from disk (three.js comes from a CDN). "Save sheet" downloads the sheet.
+-->
+<style>
+  body { margin: 0; background: #1c1c1c; color: #ddd; font: 13px/1.4 system-ui, sans-serif; display: flex; height: 100vh; }
+  #left { flex: 1; position: relative; min-width: 0; }
+  #view { width: 100%; height: 100%; display: block; }
+  #right { width: 600px; overflow-y: auto; padding: 12px 16px; box-sizing: border-box; background: #262626; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  .row { margin: 6px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  label { color: #aaa; }
+  select, button, input { font: inherit; }
+  button { background: #3a3a3a; color: #eee; border: 1px solid #555; border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  button:hover { background: #4a4a4a; }
+  #sheet { image-rendering: pixelated; background: #757575; display: block; margin-top: 8px; }
+  .hint { color: #888; font-size: 12px; }
+  #views button.on { background: #5a5a2a; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="left"><canvas id="view"></canvas></div>
+<div id="right">
+  <h1>Kart and driver</h1>
+  <div class="row">
+    <label>Driver</label>
+    <select id="driver">
+      <option value="dusty">Dusty Rhinestone</option>
+      <option value="jeff">Jeff</option>
+      <option value="kip">Kip</option>
+      <option value="bonnie">Bonnie Bruiser</option>
+    </select>
+    <label><input type="checkbox" id="lit" checked> lit 3D view</label>
+    <label><input type="checkbox" id="ground" checked> road</label>
+    <label><input type="checkbox" id="big"> big heads</label>
+  </div>
+  <div class="row" id="views">
+    <label>Camera</label>
+    <button data-v="0">rear</button><button data-v="1">rear ¾</button><button data-v="2">side</button>
+    <button data-v="3">front ¾</button><button data-v="4">front</button>
+  </div>
+  <div class="row">
+    <label>Sprite camera height</label>
+    <input type="range" id="elev" min="0" max="40" value="10"> <span id="elevv"></span>°
+  </div>
+  <div class="row">
+    <button id="save">Save sheet PNG</button>
+    <span class="hint">rows: rear, rear ¾, side, front ¾, front · columns: 8–40 px wide</span>
+  </div>
+  <canvas id="sheet"></canvas>
+  <p class="hint">Drag to orbit, scroll to zoom. The sheet updates as the model changes. Each sprite is drawn in its 8×16 box on the road's grey, at 3× here.</p>
+</div>
+
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+// ---------------------------------------------------------------- colours (NES palette)
+const BLACK = 0x000000, WHITE = 0xfcfcfc;
+const DRIVERS = {
+  dusty:  { colour: 0xf878f8 },   // $25 pink
+  jeff:   { colour: 0x58d854 },   // $2A lime
+  kip:    { colour: 0xfca044 },   // $27 orange
+  bonnie: { colour: 0x3c60fc },   // $12 blue
+};
+
+// ---------------------------------------------------------------- the model
+// Units: about a kart's width. The kart faces +Z, y up, its centre between the axles.
+function mats(colour, lit) {
+  const M = lit ? THREE.MeshLambertMaterial : THREE.MeshBasicMaterial;
+  return { k: new M({ color: BLACK }), w: new M({ color: WHITE }), c: new M({ color: colour }) };
+}
+
+function box(w, h, d, m, x, y, z) {
+  const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  o.position.set(x, y, z);
+  return o;
+}
+function cyl(rt, rb, h, m, segs = 16) { return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, segs), m); }
+function sphere(r, m, sx = 1, sy = 1, sz = 1) {
+  const o = new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), m);
+  o.scale.set(sx, sy, sz);
+  return o;
+}
+
+function wheel(r, width, m) {
+  const g = new THREE.Group();
+  const tyre = cyl(r, r, width, m.k, 18);
+  tyre.rotation.z = Math.PI / 2;
+  g.add(tyre);
+  const hub = cyl(r * 0.42, r * 0.42, width + 0.02, m.w, 12);
+  hub.rotation.z = Math.PI / 2;
+  g.add(hub);
+  return g;
+}
+
+function kart(m) {
+  const g = new THREE.Group();
+  // chassis: a low tray, side pods, a nose with a number plate, a rear bumper
+  g.add(box(0.78, 0.1, 1.5, m.c, 0, 0.22, 0));
+  g.add(box(0.2, 0.16, 0.62, m.c, 0.46, 0.25, 0.02));
+  g.add(box(0.2, 0.16, 0.62, m.c, -0.46, 0.25, 0.02));
+  const nose = box(0.72, 0.18, 0.36, m.c, 0, 0.27, 0.86);
+  nose.rotation.x = -0.25;
+  g.add(nose);
+  const plate = cyl(0.11, 0.11, 0.03, m.w);
+  plate.rotation.x = Math.PI / 2 - 0.25;
+  plate.position.set(0, 0.31, 1.04);
+  g.add(plate);
+  g.add(box(1.02, 0.1, 0.1, m.k, 0, 0.24, -0.86));
+  // engine and exhausts behind the seat
+  g.add(box(0.4, 0.22, 0.26, m.k, 0, 0.38, -0.62));
+  for (const x of [-0.1, 0.1]) {
+    const ex = cyl(0.045, 0.045, 0.24, m.w, 10);
+    ex.rotation.x = Math.PI / 2;
+    ex.position.set(x, 0.34, -0.8);
+    g.add(ex);
+  }
+  // seat
+  g.add(box(0.44, 0.08, 0.36, m.k, 0, 0.3, -0.25));
+  g.add(box(0.44, 0.42, 0.08, m.k, 0, 0.5, -0.43));
+  // steering column and wheel
+  const col = cyl(0.025, 0.025, 0.3, m.k, 8);
+  col.rotation.x = -1.0;
+  col.position.set(0, 0.4, 0.4);
+  g.add(col);
+  const sw = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 8, 20), m.k);
+  sw.rotation.x = -0.9;
+  sw.position.set(0, 0.5, 0.27);
+  g.add(sw);
+  // wheels: fat at the back, narrower in front
+  for (const [x, z, r, w] of [[-0.52, -0.55, 0.26, 0.3], [0.52, -0.55, 0.26, 0.3], [-0.5, 0.58, 0.2, 0.22], [0.5, 0.58, 0.2, 0.22]]) {
+    const wh = wheel(r, w, m);
+    wh.position.set(x, r, z);
+    g.add(wh);
+  }
+  return g;
+}
+
+// The driver, seated: a body in the kart colour, arms to the wheel, and a head of their own.
+// big: the head 1.75x, raised to stay on the shoulders, the body a little smaller (cartoon
+// proportions, so the head still reads in a 40-px sprite)
+const BIG_HEAD = 1.75;
+function driver(name, m, big) {
+  const g = new THREE.Group();
+  const torso = sphere(0.21, name === "kip" ? m.w : m.c, 1, 1.25, 0.85);
+  torso.position.set(0, 0.62, -0.25);
+  if (big) torso.scale.multiplyScalar(0.9);
+  g.add(torso);
+  if (name === "kip") {                       // Kip's striped sweater
+    for (const y of [0.56, 0.68]) {
+      const band = cyl(0.205, 0.215, 0.04, m.k, 20);
+      band.scale.z = 0.85;
+      band.position.set(0, y, -0.25);
+      g.add(band);
+    }
+  }
+  for (const s of [-1, 1]) {                  // arms reaching for the wheel
+    const arm = cyl(0.05, 0.05, 0.42, name === "jeff" ? m.w : m.c, 8);
+    arm.position.set(s * 0.15, 0.6, -0.02);
+    arm.rotation.x = Math.PI / 2 - 0.45;
+    arm.rotation.z = s * 0.25;
+    g.add(arm);
+    const hand = sphere(0.05, name === "kip" ? m.c : m.w);
+    hand.position.set(s * 0.11, 0.52, 0.22);
+    g.add(hand);
+  }
+  const head = new THREE.Group();
+  head.position.set(0, 0.98, -0.22);
+  if (big) {
+    head.scale.setScalar(BIG_HEAD);
+    head.position.y = 0.84 + 0.19 * BIG_HEAD * 0.8;  // its chin sunk onto the shoulders
+  }
+  g.add(head);
+  HEADS[name](head, m);
+  return g;
+}
+
+const HEADS = {
+  dusty(h, m) {                               // white face, black moustache, pink cowboy hat
+    h.add(sphere(0.19, m.w));
+    for (const s of [-1, 1]) {
+      const t = sphere(0.07, m.k, 1.6, 0.6, 0.7);
+      t.position.set(s * 0.08, -0.05, 0.16);
+      t.rotation.z = s * 0.3;
+      h.add(t);
+      const eye = sphere(0.025, m.k);
+      eye.position.set(s * 0.07, 0.04, 0.17);
+      h.add(eye);
+    }
+    const brim = cyl(0.36, 0.36, 0.03, m.c, 24);
+    brim.scale.z = 0.8;
+    brim.position.y = 0.1;
+    h.add(brim);
+    for (const s of [-1, 1]) {                // the brim's turned-up sides
+      const curl = cyl(0.1, 0.1, 0.03, m.c, 12);
+      curl.position.set(s * 0.33, 0.15, 0);
+      curl.rotation.z = s * 0.7;
+      curl.scale.z = 2.2;
+      h.add(curl);
+    }
+    const crown = cyl(0.15, 0.18, 0.2, m.c, 16);
+    crown.position.y = 0.21;
+    h.add(crown);
+    const band = cyl(0.182, 0.182, 0.04, m.w, 16);
+    band.position.y = 0.13;
+    h.add(band);
+  },
+  jeff(h, m) {                                // a skull, big black sockets, a lime cap
+    h.add(sphere(0.19, m.w, 1, 1.05, 1));
+    for (const s of [-1, 1]) {
+      const sock = sphere(0.06, m.k, 1, 1.1, 0.6);
+      sock.position.set(s * 0.075, 0.02, 0.15);
+      h.add(sock);
+    }
+    const nose = sphere(0.025, m.k);
+    nose.position.set(0, -0.05, 0.18);
+    h.add(nose);
+    const jaw = box(0.2, 0.06, 0.12, m.w, 0, -0.16, 0.06);
+    h.add(jaw);
+    const teeth = box(0.16, 0.02, 0.02, m.k, 0, -0.12, 0.12);
+    h.add(teeth);
+    const cap = sphere(0.2, m.c, 1, 0.6, 1);
+    cap.position.y = 0.08;
+    h.add(cap);
+    const peak = box(0.26, 0.025, 0.16, m.c, 0, 0.07, 0.2);
+    h.add(peak);
+  },
+  kip(h, m) {                                 // an orange dog head, huge ears, a white muzzle
+    h.add(sphere(0.19, m.c, 1.05, 0.95, 1));
+    for (const s of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.32, 4), m.c);
+      ear.position.set(s * 0.2, 0.2, -0.02);
+      ear.rotation.z = -s * 0.75;
+      ear.scale.z = 0.4;
+      h.add(ear);
+      const inner = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 4), m.w);
+      inner.position.set(s * 0.19, 0.19, 0.02);
+      inner.rotation.z = -s * 0.75;
+      inner.scale.z = 0.3;
+      h.add(inner);
+      const eye = sphere(0.055, m.w);
+      eye.position.set(s * 0.08, 0.04, 0.14);
+      h.add(eye);
+      const pupil = sphere(0.035, m.k);
+      pupil.position.set(s * 0.075, 0.04, 0.18);
+      h.add(pupil);
+    }
+    const muzzle = sphere(0.09, m.w, 1, 0.8, 1.1);
+    muzzle.position.set(0, -0.07, 0.14);
+    h.add(muzzle);
+    const nose = sphere(0.03, m.k);
+    nose.position.set(0, -0.04, 0.24);
+    h.add(nose);
+  },
+  bonnie(h, m) {                              // white face, blue helmet with a white star, ponytail
+    h.add(sphere(0.18, m.w));
+    for (const s of [-1, 1]) {
+      const eye = sphere(0.025, m.k);
+      eye.position.set(s * 0.07, 0.02, 0.17);
+      h.add(eye);
+    }
+    const mouth = box(0.07, 0.015, 0.02, m.k, 0.02, -0.08, 0.17);
+    mouth.rotation.z = 0.2;
+    h.add(mouth);
+    const helmet = sphere(0.21, m.c, 1, 0.75, 1);
+    helmet.position.y = 0.06;
+    h.add(helmet);
+    const star = new THREE.Mesh(new THREE.CircleGeometry(0.07, 5), m.w);
+    star.position.set(0, 0.14, 0.19);
+    star.rotation.x = -0.5;
+    h.add(star);
+    for (const s of [-1, 1]) {                // hair down the sides
+      const side = box(0.05, 0.18, 0.14, m.c, s * 0.17, -0.04, -0.02);
+      h.add(side);
+    }
+    const tail = cyl(0.05, 0.02, 0.32, m.c, 8);
+    tail.position.set(0.12, 0.02, -0.24);
+    tail.rotation.set(-0.9, 0, -0.5);
+    h.add(tail);
+  },
+};
+
+function build(name, lit, big) {
+  const m = mats(DRIVERS[name].colour, lit);
+  const g = new THREE.Group();
+  g.add(kart(m));
+  g.add(driver(name, m, big));
+  return g;
+}
+
+// ---------------------------------------------------------------- the 3D view
+const canvas = document.getElementById("view");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x4c9cfc);
+const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 50);
+camera.position.set(2.8, 1.9, 3.8);
+const controls = new OrbitControls(camera, canvas);
+controls.target.set(0, 0.6, 0);
+controls.update();
+scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(2, 4, 3);
+scene.add(sun);
+const road = new THREE.Mesh(new THREE.PlaneGeometry(12, 12), new THREE.MeshLambertMaterial({ color: 0x757575 }));
+road.rotation.x = -Math.PI / 2;
+scene.add(road);
+let model = null;
+
+function resize() {
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+
+// ---------------------------------------------------------------- the sprite sheet
+// Views by the angle between the kart's heading and the way we look at it, as in the game:
+// rear, rear 3/4 (going away, to the right), side (going right), front 3/4, front.
+const VIEW_YAW = [0, 45, 90, 135, 180];
+const SIZES = [1, 2, 3, 4, 5];                // in 8-px columns
+const KART_H = 0.65;
+const SS = 4;                                 // supersampling, as in gfx.py
+const sheet = document.getElementById("sheet");
+const SCALE = 3, GAP = 6, CELL_H = 36;        // the sheet's zoom; columns as wide as their size
+const COL_X = SIZES.map((n, i) => SIZES.slice(0, i).reduce((a, m) => a + 8 * m + GAP, GAP));
+sheet.width = (COL_X[SIZES.length - 1] + 8 * SIZES[SIZES.length - 1] + GAP) * SCALE;
+sheet.height = (VIEW_YAW.length * CELL_H + GAP) * SCALE;
+const sprRenderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, preserveDrawingBuffer: true });
+const sprScene = new THREE.Scene();
+let sprModel = null;
+let elevation = 10;   // degrees: the game camera's usual angle down to a kart
+
+// Framing. Each view's camera looks at the origin; the model's vertices, projected onto the
+// camera's right and up axes, give its outline in that view. The sprite's box is fitted to
+// it: the lowest point on the box's bottom (the near tyres touch the road), centred across.
+// One scale for every view at a size (world units per sprite pixel), the smallest that fits
+// every view's width and height, so the kart is the same size whichever way it faces and
+// nothing is cut off at any camera height.
+let verts = [];                               // the sprite model's vertices, world space
+function viewAxes(yawDeg) {
+  const yaw = THREE.MathUtils.degToRad(yawDeg), el = THREE.MathUtils.degToRad(elevation);
+  // the camera is behind the kart (yaw 0: we see its rear), raised by the elevation
+  const dir = new THREE.Vector3(-Math.sin(yaw) * Math.cos(el), Math.sin(el), -Math.cos(yaw) * Math.cos(el));
+  const right = new THREE.Vector3(0, 1, 0).cross(dir).normalize().negate();
+  const up = dir.clone().cross(right).normalize().negate();
+  return { dir, right, up };
+}
+function outline(yawDeg) {
+  const { right, up } = viewAxes(yawDeg);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const p of verts) {
+    const x = p.dot(right), y = p.dot(up);
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  return { x0, x1, y0, y1 };
+}
+function unitsPerPixel(n) {
+  const W = 8 * n, H = Math.round(KART_H * W);
+  let upp = 0;
+  for (const yaw of VIEW_YAW) {
+    const o = outline(yaw);
+    upp = Math.max(upp, (o.x1 - o.x0) / W, (o.y1 - o.y0) / H);
+  }
+  return upp * 1.02;
+}
+
+function snap(r, g, b, colour) {
+  const pal = [[0, 0, 0], [252, 252, 252], [(colour >> 16) & 255, (colour >> 8) & 255, colour & 255]];
+  let best = 0, bd = 1e9;
+  for (let i = 0; i < 3; i++) {
+    const d = (r - pal[i][0]) ** 2 + (g - pal[i][1]) ** 2 + (b - pal[i][2]) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  return [1, 3, 2][best];                     // sprite colours: 1 black, 2 kart, 3 white
+}
+
+// Render the model from a view at a size -> rows of colours (0 none, 1 black, 2 kart, 3 white)
+function sprite(yawDeg, n, colour) {
+  const W = 8 * n, H = Math.round(KART_H * W), rows = Math.ceil(H / 16);
+  const BW = W * SS, BH = H * SS;
+  sprRenderer.setSize(BW, BH, false);
+  const upp = unitsPerPixel(n), o = outline(yawDeg), cx = (o.x0 + o.x1) / 2, half = (W * upp) / 2;
+  const cam = new THREE.OrthographicCamera(cx - half, cx + half, o.y0 + H * upp, o.y0, 0.1, 20);
+  const { dir, up } = viewAxes(yawDeg);
+  cam.up.copy(up);
+  cam.position.copy(dir).multiplyScalar(8);   // looking at the origin
+  cam.lookAt(0, 0, 0);
+  sprRenderer.setClearColor(0x000000, 0);
+  sprRenderer.render(sprScene, cam);
+  const gl = sprRenderer.getContext();
+  const px = new Uint8Array(BW * BH * 4);
+  gl.readPixels(0, 0, BW, BH, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const out = [];
+  for (let y = 0; y < H; y++) {
+    const row = [];
+    for (let x = 0; x < W; x++) {
+      const votes = [0, 0, 0, 0];
+      for (let sy = 0; sy < SS; sy++) for (let sx = 0; sx < SS; sx++) {
+        const yy = BH - 1 - (y * SS + sy), xx = x * SS + sx, i = (yy * BW + xx) * 4;
+        if (px[i + 3] < 128) votes[0]++;
+        else votes[snap(px[i], px[i + 1], px[i + 2], colour)]++;
+      }
+      let c = 1;
+      for (let k = 2; k < 4; k++) if (votes[k] > votes[c]) c = k;
+      row.push(votes[c] >= 5 ? c : 0);
+    }
+    out.push(row);
+  }
+  if (n >= 3) {                               // outline: next to the outside, black
+    const o = out.map(r => r.slice());
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!out[y][x]) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const X = x + dx, Y = y + dy;
+        if (X < 0 || Y < 0 || X >= W || Y >= H || !out[Y][X]) { o[y][x] = 1; break; }
+      }
+    }
+    return { px: o, W, H, rows };
+  }
+  return { px: out, W, H, rows };
+}
+
+function drawSheet() {
+  const name = document.getElementById("driver").value, colour = DRIVERS[name].colour;
+  if (sprModel) sprScene.remove(sprModel);
+  sprModel = build(name, false, document.getElementById("big").checked);
+  sprScene.add(sprModel);
+  sprModel.updateMatrixWorld(true);
+  verts = [];
+  sprModel.traverse(o => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) verts.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld));
+  });
+  const ctx = sheet.getContext("2d");
+  ctx.fillStyle = "#262626";
+  ctx.fillRect(0, 0, sheet.width, sheet.height);
+  const css = ["", "#000000", "#" + colour.toString(16).padStart(6, "0"), "#fcfcfc"];
+  window.__sprites = {};
+  VIEW_YAW.forEach((yaw, v) => {
+    SIZES.forEach((n, s) => {
+      const sp = sprite(yaw, n, colour);
+      window.__sprites[`${v},${n}`] = sp;
+      const ox = COL_X[s] * SCALE, oy = (GAP + v * CELL_H) * SCALE;
+      const boxH = sp.rows * 16;
+      ctx.fillStyle = "#757575";                // the road behind, the sprite's 8x16 box
+      ctx.fillRect(ox, oy, sp.W * SCALE, boxH * SCALE);
+      const top = boxH - sp.H;                  // bottom-aligned in its box
+      for (let y = 0; y < sp.H; y++) for (let x = 0; x < sp.W; x++) {
+        const c = sp.px[y][x];
+        if (!c) continue;
+        ctx.fillStyle = css[c];
+        ctx.fillRect(ox + x * SCALE, oy + (top + y) * SCALE, SCALE, SCALE);
+      }
+    });
+  });
+}
+
+// ---------------------------------------------------------------- UI
+function rebuild() {
+  const name = document.getElementById("driver").value;
+  if (model) scene.remove(model);
+  model = build(name, document.getElementById("lit").checked, document.getElementById("big").checked);
+  scene.add(model);
+  drawSheet();
+}
+document.getElementById("driver").onchange = rebuild;
+document.getElementById("lit").onchange = rebuild;
+document.getElementById("big").onchange = rebuild;
+document.getElementById("ground").onchange = e => { road.visible = e.target.checked; };
+const elevIn = document.getElementById("elev");
+elevIn.oninput = () => { elevation = +elevIn.value; document.getElementById("elevv").textContent = elevation; drawSheet(); };
+document.getElementById("elevv").textContent = elevation;
+document.querySelectorAll("#views button").forEach(b => b.onclick = () => {
+  const yaw = THREE.MathUtils.degToRad(VIEW_YAW[+b.dataset.v]), el = THREE.MathUtils.degToRad(elevation);
+  const d = 3.6;
+  camera.position.set(-Math.sin(yaw) * Math.cos(el) * d, 0.5 + Math.sin(el) * d, -Math.cos(yaw) * Math.cos(el) * d);
+  controls.target.set(0, 0.6, 0);
+  controls.update();
+});
+document.getElementById("save").onclick = () => {
+  const a = document.createElement("a");
+  a.download = `kart-${document.getElementById("driver").value}${document.getElementById("big").checked ? "-big" : ""}-sheet.png`;
+  a.href = sheet.toDataURL("image/png");
+  a.click();
+};
+const pick = new URLSearchParams(location.search).get("driver");
+if (pick && DRIVERS[pick]) document.getElementById("driver").value = pick;
+if (new URLSearchParams(location.search).get("big") === "1") document.getElementById("big").checked = true;
+
+// ?export=1: every driver's sprites (big heads, the camera height set above) as JSON in a
+// <pre id="export">, for tools/model_sprites.py to save (it reads the page with headless
+// Chrome's --dump-dom). Rows of digits: 0 none, 1 black, 2 the kart's colour, 3 white.
+if (new URLSearchParams(location.search).get("export") === "1") {
+  const out = { elevation, big: true, views: ["rear", "rear34", "side", "front34", "front"], drivers: {} };
+  document.getElementById("big").checked = true;
+  for (const name of Object.keys(DRIVERS)) {
+    document.getElementById("driver").value = name;
+    drawSheet();
+    const views = [];
+    VIEW_YAW.forEach((yaw, v) => {
+      const sizes = [];
+      SIZES.forEach(n => {
+        const sp = window.__sprites[`${v},${n}`];
+        sizes.push(sp.px.map(r => r.join("")));
+      });
+      views.push(sizes);
+    });
+    out.drivers[name] = views;
+  }
+  const pre = document.createElement("pre");
+  pre.id = "export";
+  pre.textContent = JSON.stringify(out);
+  document.body.appendChild(pre);
+} else {
+  resize();
+  rebuild();
+  renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+}
+window.__ready = true;
+</script>
+</body>
+</html>
