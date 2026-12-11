@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export the kart sprites from the 3D model (model/kart.html) to art/kart-sprites.json.
+"""Export the kart sprites from the 3D model (shared/wacky-cart/kart.html) to art/kart-sprites.json.
 
   python3 tools/model_sprites.py [OUT.json]
 
@@ -16,7 +16,7 @@ import subprocess
 import sys
 
 here = os.path.dirname(os.path.abspath(__file__))
-page = os.path.join(here, "..", "model", "kart.html")
+page = os.path.join(here, "..", "..", "..", "shared", "wacky-cart", "kart.html")
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, "..", "art", "kart-sprites.json")
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 dom = subprocess.run([CHROME, "--headless=new", "--use-angle=swiftshader", "--enable-unsafe-swiftshader",

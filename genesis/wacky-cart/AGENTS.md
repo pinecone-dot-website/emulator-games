@@ -1,0 +1,28 @@
+# Genesis Wacky Cart
+
+- Build with `make`; ROM: `build/wacky-cart.bin`. `make run` opens MAME; `make test`
+  runs full-race integration tests. `python3 tools/test.py 0` selects one track (0–2).
+- `src/start.S` owns vectors, TMSS, BSS clearing, and VInt. `src/game.c` owns the game,
+  renderer, hardware access, and PSG sound. `tools/assets.py` imports NES tracks and the Genesis sprite export.
+- World coordinates are signed 8.8 map cells; angles are 0–255, with 0 east and 192 north.
+  Race simulation catches up using the VInt counter independently of rendering speed.
+- Use only 68000 instructions. Word/long data must be even-aligned. Keep the Z80 reset
+  while PSG sound is owned by the 68000. Initialise all VDP registers and video memories.
+- Upload maps, SAT and palettes at vblank. Tile patterns are loaded with display disabled.
+  Plane A: C000, SAT: D800, H-scroll: D000, plane B: E000; maps are 64 tiles wide.
+  Never grow tile graphics into the name-table area. DMA sources must not cross 128 KB.
+- SAT entries link to the next entry; the last link is zero. Lower SAT indices win overlaps.
+  Race sprites have low priority so high-priority dashboard/HUD tiles clip them.
+- Sprite source: `shared/wacky-cart/kart.html`, read-only. `make sprites` renders it
+  through `tools/model_sprites.py` at 10° camera elevation with Genesis lighting/palettes.
+  Keep `art/kart-sprites.json` and `art/driver-sheet.png` alongside the source. Normal builds
+  must use this saved export without requiring Chrome or network access. Sprite rows use
+  hexadecimal palette indices 0–f, not NES decimal 0–3. Palette 0 is the world/HUD;
+  palettes 1–3 belong to rivals (palette 1 belongs to the selected driver in menus).
+- Keep track and sprite conversion deterministic. Do not execute the NES graphics generator
+  as an import: it writes output on import. Extract its track definitions/functions with AST.
+- Tests drive steering/gas through the emulator controller to complete three laps on each
+  track. Oil/pause use explicit RAM fixtures after a completed race. Keep that distinction
+  visible in test reports. Check screenshots and performance after renderer changes.
+- Preserve the upstream Nintendo NES Font attribution and noncommercial share-alike license
+  documented in README.md. Do not describe the imported art/font as newly licensed assets.

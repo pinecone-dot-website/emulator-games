@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>nes-racing: kart and driver model</title>
+<title>Wacky Cart: shared kart and driver model</title>
 <!--
   A low-poly kart and driver for designing the race's kart sprites. The model is built from
   simple shapes in three colours (black, white, the driver's kart colour). The sheet renders
@@ -507,7 +507,7 @@ if (pick && DRIVERS[pick]) document.getElementById("driver").value = pick;
 if (new URLSearchParams(location.search).get("big") === "1") document.getElementById("big").checked = true;
 
 // ?export=1: every driver's sprites (big heads, the camera height set above) as JSON in a
-// <pre id="export">, for tools/model_sprites.py to save (it reads the page with headless
+// <pre id="export">, for the platform tools/model_sprites.py exporters (headless
 // Chrome's --dump-dom). Rows of digits: 0 none, 1 black, 2 the kart's colour, 3 white.
 if (new URLSearchParams(location.search).get("export") === "1") {
   const out = { elevation, big: true, views: ["rear", "rear34", "side", "front34", "front"], drivers: {} };
