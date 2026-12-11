@@ -692,7 +692,7 @@ const("T_CORNER", hud.pair(tile([[1 if (y < 2 and x < 6) or (x < 2 and y < 6) el
 
 
 
-# The karts, from the 3D model (model/kart.html, exported by tools/model_sprites.py to
+# The karts, from the 3D model (../../shared/wacky-cart/kart.html, exported by tools/model_sprites.py to
 # art/kart-sprites.json): each driver in five views (rear, rear 3/4, side, front 3/4, front)
 # at five sizes, 8 to 40 px wide and 0.65 of that tall, bottom-aligned in 8x16 sprites.
 # 1 black, 2 the kart's colour, 3 white (sprite palettes 1-3). One chunk per (driver, view).

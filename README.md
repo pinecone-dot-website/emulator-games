@@ -1,0 +1,17 @@
+# Emulator Games
+
+Homebrew games and graphics experiments for classic consoles, built as real ROMs and tested in emulators.
+
+- **[NES](nes/)** — Wacky Cart, a raycaster, driving, mowing, sidescrolling, and demo projects.
+- **[Genesis / Mega Drive](genesis/wacky-cart/)** — Wacky Cart: a first-person kart racer with four drivers, three tracks, AI opponents, and shaded model-rendered sprites.
+- **[Apple II](appleii/)** — reserved for future projects.
+- **[Shared assets](shared/)** — resources shared between projects.
+
+Each game has its own build instructions. To build and play Genesis Wacky Cart:
+
+```sh
+make -C genesis/wacky-cart
+make -C genesis/wacky-cart run
+```
+
+Requires `m68k-elf-gcc`, `m68k-elf-binutils`, Python 3 with Pillow, and MAME. Run `make -C genesis/wacky-cart test` for automated race tests. See the [game README](genesis/wacky-cart/README.md) for controls and sprite generation.
