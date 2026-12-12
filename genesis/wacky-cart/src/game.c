@@ -28,6 +28,12 @@ struct Racer { s16 x,y,angle,progress,sector,wp,spin; u16 driver; };
 struct Racer racers[4];
 u16 screen[64*32], sprites[80*4], depths[40];
 u16 sprite_count, old_buttons, sfx_timer, sfx_period;
+u16 sky[7*64], sky_shown, sky_upload; /* shown sky + 1; no .data section */
+#define MOON_ANGLE 200
+/* The closest kart size streams into per-rival slots in the unused window name table. */
+#define BIG_VRAM 0xf000
+#define BIG_TILE (BIG_VRAM/32)
+u16 big_shown[3], big_upload[3]; /* driver*5+view+1 shown/queued per slot; 0 = none */
 static const char *const names[]={"DUSTY RHINESTONE","JEFF","KIP","BONNIE BRUISER"};
 static const char *const bios[]={"THE RHINESTONE COWBOY","JUST A REGULAR SKELETON","TINY. FAST. ANGRY.","NO BRAKES. NO PROBLEM."};
 extern void enable_interrupts(void);
@@ -43,12 +49,17 @@ static void dma(const void *src,u16 addr,u16 words){
 }
 static void palette(void){
     u16 pal[16]={0x0000,0x0e84,0x0666,0x0eee,0x002e,0x0028,0x0aaa,0x0222,0x0444,0x0eca,0x06e6,0x006e,0x0a4e,0x0e84,0x00ee,0x0eee};
-    if(track_id==1 && state>=3){pal[1]=0x0420;pal[2]=0x0222;pal[8]=0x0442;pal[9]=0x0864;}
+    if(track_id==1 && state>=3){pal[1]=0x0420;pal[2]=0x0222;pal[8]=0x0442;pal[9]=0x0624;}
     REG32(0xc00004)=0xc0000000UL;
     for(int p=0;p<4;p++)for(int c=0;c<16;c++){
         u16 v=pal[c];
         /* Driver select: lines 1-2 hold the faces, line 3 the selected driver's colours. */
         if(p)v=state==1&&p<3?face_palettes[p-1][c]:driver_palettes[state<3?driver:(driver+p)%4][c];
+        /* Moonlight Mile's twinkling stars: index 4 of lines 1-3, out of phase. */
+        if(p&&c==4&&track_id==1&&state>=3){
+            static const u16 twinkle[8]={0x0222,0x0444,0x0888,0x0ccc,0x0eee,0x0ccc,0x0888,0x0444};
+            v=twinkle[((frame_count>>3)+p*3)&7];
+        }
         DATA=v;
     }
 }
@@ -261,10 +272,10 @@ static void draw_world(void){
         for(int row=5;row<24;row++){
             int y0=row*8,t;
             if(y0+8<=top){
-                t=1;
+                /* Moonlight Mile's sky is plane B, scrolled with the heading. */
+                t=track_id==1?0:1;
                 int cloud=(col+(heading>>2))%40;
-                if(track_id==1){if(((col*13+row*7)&31)==0)t=STAR_TILE;}
-                else if(row==7&&cloud>5&&cloud<13)t=CLOUD_TILE;
+                if(track_id!=1&&row==7&&cloud>5&&cloud<13)t=CLOUD_TILE;
             }else if(y0>=bottom)t=(row>16&&((row+(ticks>>3))&3)==0)?ROAD_TILE:2;
             else if(y0<top)t=EDGE_BASE+(wall-3)*16+(top-y0);
             else if(y0+8>bottom)t=EDGE_BASE+(wall-3)*16+8+(bottom-y0);
@@ -289,10 +300,17 @@ static void draw_karts(void){
     for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)if(ds[order[j]]<ds[order[i]]){int k=order[i];order[i]=order[j];order[j]=k;}
     for(int k=0;k<3;k++){
         int i=order[k],depth=ds[i];if(depth==32767)continue;
-        int size=clamp((26000/depth)/8-1,0,4);
+        int size=clamp((26000/depth)/8-1,0,5);
         int diff=(racers[i].angle-heading+16)&255,view=diff>>5;
         int flip=view>4;if(flip)view=8-view;
-        const struct Art *art=&kart_art[racers[i].driver][view][size];
+        const struct Art *art=size<5?&kart_art[racers[i].driver][view][size]:0;
+        struct Art big;
+        if(size==5){
+            /* Rival i owns slot i-1; queue an upload when it needs a different picture. */
+            u16 key=racers[i].driver*5+view+1;
+            if(big_shown[i-1]!=key)big_upload[i-1]=key;
+            big.tile=BIG_TILE+(i-1)*24;big.width=48;big.rows=4;art=&big;
+        }
         int left=xs[i]-art->width/2,y=96+22000/depth-art->rows*8;
         for(int c=0;c<art->width/8;c++){
             int x=left+c*8,ray=clamp((x+4)/8,0,39);
@@ -304,6 +322,18 @@ static void draw_karts(void){
             int w=clamp(5000/d,1,4);for(int c=0;c<w;c++)sprite(x-w*4+c*8,96+22000/d,1,1,7,0);
         }
     }
+}
+static void moon(void){
+    /* Fixed in the world: 8 pixels per heading unit, matching the sky's scroll. */
+    int d=((MOON_ANGLE-heading+128)&255)-128;
+    if(track_id==1)sprite(152+d*8,44,2,2,MOON_TILE,0);
+}
+static void set_sky(void){
+    /* Plane B rows 5-11: the night panorama, a plain sky behind the wall tops, or empty. */
+    u16 want=state>=3?track_id:3;
+    if(want+1==sky_shown)return;
+    for(int i=0;i<7*64;i++)sky[i]=want==1?sky_moon[i]:want<3?1:0;
+    sky_shown=want+1;sky_upload=1;
 }
 static void hud(void){
     fill(0,0,40,5,7);preview(31,0);
@@ -348,7 +378,8 @@ void game_main(void){
         if(state>=3)for(int i=0;i<elapsed;i++){ticks++;race_tick();}
         else ticks+=elapsed;
         sprite_count=0;
-        if(state<3)menu();else{draw_world();draw_karts();hud();}
+        if(state<3)menu();else{draw_world();draw_karts();moon();hud();}
+        set_sky();
         if(state>=3){
             for(int y=0;y<5;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
             for(int y=24;y<28;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
@@ -356,6 +387,13 @@ void game_main(void){
         finish_sprites();
         now=frame_count;while(frame_count==now){}
         dma(screen,PLANE,64*28);dma(sprites,SAT,sprite_count?sprite_count*4:4);
+        if(sky_upload){dma(sky,0xe000+5*128,7*64);sky_upload=0;}
+        for(int k=0;k<3;k++)if(big_upload[k]){
+            u16 key=big_upload[k]-1;
+            dma(big_art[key/5][key%5],BIG_VRAM+k*24*32,24*16);
+            big_shown[k]=big_upload[k];big_upload[k]=0;
+        }
+        REG32(0xc00004)=vram(0xd002);DATA=state>=3?(u16)(-heading*8)&0x3ff:0;
         palette();
         sound(elapsed);rendered++;
     }

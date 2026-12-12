@@ -33,15 +33,20 @@ Moonlight Mile, or Zigzag against the other three drivers. Complete three laps;
 the dashboard shows lap, position, and speed, with a live leaderboard and minimap
 above the view. Oil causes spinouts, walls slow the kart, collisions with rivals
 cost speed, and reversing through sectors triggers the wrong-way warning.
-Moonlight Mile has a dark palette and a PSG bass accompaniment.
+Moonlight Mile races under a starry, twinkling night sky with a crescent moon,
+with a PSG bass accompaniment.
 
 ## Port details
 
 - Track centre lines, starting grids, sector maps, oil positions, and slanted wall cells
   come from the NES assets. All four drivers are freshly rendered from the shared
   `shared/wacky-cart/kart.html` geometry at **10° camera elevation**, with shaded
-  16-entry Genesis palettes (including transparency), five views and five race sizes.
-  The title screen's kart is rendered directly at 64 pixels wide.
+  16-entry Genesis palettes (including transparency), five views and six race sizes
+  (8 to 48 pixels wide). The title screen's kart is rendered directly at 64 pixels wide.
+- The five smaller sizes stay in VRAM. The closest (48×31) would need 480 more tiles, so it
+  stays in ROM. Each rival has a 24-tile slot at `$F000`, the window plane's area, which
+  this game doesn't use. A slot is filled by DMA in vblank, only when that rival's driver or
+  view at that size changes.
 - The driver select follows the NES layout: four framed cards in a row, short names
   underneath, and the selected driver's full name and tagline. Each card is a 64×64
   close-up drawn by `tools/faces.py` after the NES portrait designs, shaded in Genesis
@@ -51,6 +56,10 @@ Moonlight Mile has a dark palette and a PSG bass accompaniment.
 - The renderer casts 40 rays through a grid, intersecting diagonal barrier faces.
   Each ray spans eight screen pixels. Prebuilt tiles provide wall edges at single-pixel
   vertical resolution, so only the name table needs uploading each frame.
+- Moonlight Mile's sky is a panorama on plane B, hardware-scrolled with the heading so
+  the stars and moon stay fixed in the world. It has a dithered gradient from black through
+  navy to a violet horizon glow, and its twinkling stars cycle spare entries in the rivals'
+  palettes.
 - Rivals are projected, sorted by depth, and clipped in eight-pixel columns against
   the wall depths. The dashboard clips sprites using plane priority.
 - VInt counts display frames; simulation catches up between rendered frames. Maps,

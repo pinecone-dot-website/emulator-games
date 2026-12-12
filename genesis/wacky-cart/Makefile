@@ -19,6 +19,7 @@ build/wacky-cart.elf: build/start.o build/game.o md.ld
 build/wacky-cart.bin: build/wacky-cart.elf
 	$(PREFIX)objcopy -O binary $< $@
 	$(PYTHON) $(SKILL)/scripts/fix-checksum.py $@
+	@test $$(wc -c < $@) -le 131072 || { echo "ROM is over 128 KB: check that no DMA source (big_art, sky) crosses \$$20000"; exit 1; }
 	$(PREFIX)nm -n $< > build/wacky-cart.sym
 sprites:
 	$(PYTHON) tools/model_sprites.py

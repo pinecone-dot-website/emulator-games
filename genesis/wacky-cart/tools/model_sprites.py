@@ -57,6 +57,8 @@ replace('for (let k = 2; k < 4; k++)','for (let k = 2; k < 16; k++)')
 replace('const css = ["", "#000000", "#" + colour.toString(16).padStart(6, "0"), "#fcfcfc"];','const css = genesisPalette.map(p => `rgb(${p.join(",")})`);')
 replace('const out = { elevation, big: true, views: ["rear", "rear34", "side", "front34", "front"], drivers: {} };','const out = { elevation, big: true, format: "genesis-4bpp", views: ["rear", "rear34", "side", "front34", "front"], drivers: {}, portraits: {} };')
 replace('sizes.push(sp.px.map(r => r.join("")));','sizes.push(sp.px.map(r => r.map(c => c.toString(16)).join("")));')
+# A sixth, closer size for the Genesis (48 px wide), streamed into VRAM at run time.
+replace('views.push(sizes);','sizes.push(sprite(yaw, 6, DRIVERS[name].colour).px.map(r => r.map(c => c.toString(16)).join("")));\n      views.push(sizes);')
 replace('out.drivers[name] = views;','out.drivers[name] = views;\n    out.portraits[name] = sprite(135, 8, DRIVERS[name].colour).px.map(r => r.map(c => c.toString(16)).join(""));')
 (HERE/'build').mkdir(exist_ok=True)
 render_page=HERE/'build/genesis-kart.html';render_page.write_text(page)
@@ -73,7 +75,7 @@ assert data['elevation']==10
 for name,views in data['drivers'].items():
     assert len(views)==5
     for view in views:
-        assert len(view)==5
+        assert len(view)==6
         for i,rows in enumerate(view):
             assert len(rows)==round((i+1)*8*.65)
             assert all(len(r)==(i+1)*8 and all(c in '0123456789abcdef' for c in r) for r in rows)
@@ -81,17 +83,18 @@ data['palettes']=CRAM
 data['source']='shared/wacky-cart/kart.html'
 (HERE/'art/kart-sprites.json').write_text(json.dumps(data,indent=2)+'\n')
 # Review sheet uses precisely the 3-bit channel palette uploaded by the game.
-sheet=Image.new('RGB',(840,464),(45,48,54));draw=ImageDraw.Draw(sheet)
+sheet=Image.new('RGB',(960,464),(45,48,54));draw=ImageDraw.Draw(sheet)
 for row,(name,views) in enumerate(data['drivers'].items()):
     draw.text((8,row*116+6),name.upper()+' / 10 DEG',fill='white')
     pal=RGB[name]
     for view,sets in enumerate(views):
         rows=sets[-1]
-        im=Image.new('RGBA',(40,len(rows)))
+        im=Image.new('RGBA',(len(rows[0]),len(rows)))
         im.putdata([tuple(pal[int(c,16)])+(255 if c!='0' else 0,) for r in rows for c in r])
-        sheet.paste(im.resize((120,len(rows)*3),Image.Resampling.NEAREST),(8+view*140,row*116+25),im.resize((120,len(rows)*3),Image.Resampling.NEAREST))
+        big=im.resize((len(rows[0])*2,len(rows)*2),Image.Resampling.NEAREST)
+        sheet.paste(big,(8+view*160,row*116+25),big)
     rows=data['portraits'][name];im=Image.new('RGBA',(64,len(rows)))
     im.putdata([tuple(pal[int(c,16)])+(255 if c!='0' else 0,) for r in rows for c in r])
-    im=im.resize((128,len(rows)*2),Image.Resampling.NEAREST);sheet.paste(im,(708,row*116+22),im)
+    im=im.resize((128,len(rows)*2),Image.Resampling.NEAREST);sheet.paste(im,(820,row*116+22),im)
 sheet.save(HERE/'art/driver-sheet.png')
-print('Rendered 4 drivers x 5 views x 5 sizes + native 64px portraits; camera elevation 10 degrees')
+print('Rendered 4 drivers x 5 views x 6 sizes + native 64px portraits; camera elevation 10 degrees')
