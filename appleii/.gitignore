@@ -1,0 +1,5 @@
+# Apple's ROMs and the DOS 3.3 System Master are copyrighted: local use only, never commit.
+roms/
+disks/
+# Build output: binaries, disk images, emulator captures (see each project README for how to rebuild).
+*/build/

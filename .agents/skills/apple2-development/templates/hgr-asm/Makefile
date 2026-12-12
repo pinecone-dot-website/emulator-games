@@ -1,8 +1,12 @@
 NAME  := game
 CA65  := ca65
 LD65  := ld65
-# AppleCommander command-line tool ("ac"); see references/disks-and-dos.md.
-AC    ?= ac
+# AppleCommander: the jar (see references/disks-and-dos.md) built in a local checkout
+# (~/Documents/dev/AppleCommander: ./gradlew :app:cli-ac:bootJar) run with OpenJDK 25,
+# else an "ac" on the PATH. (macOS's own /usr/sbin/ac is an unrelated accounting tool.)
+JAVA   ?= $(firstword $(wildcard /opt/homebrew/opt/openjdk@25/bin/java) java)
+AC_JAR ?= $(lastword $(wildcard $(HOME)/Documents/dev/AppleCommander/app/cli-ac/build/libs/AppleCommander-ac-*.jar))
+AC     ?= $(if $(AC_JAR),$(JAVA) -jar $(AC_JAR),ac)
 LOAD  := 0x6000
 
 .PHONY: all dsk test clean
