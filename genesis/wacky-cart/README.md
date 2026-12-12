@@ -41,8 +41,12 @@ with a PSG bass accompaniment.
 - Track centre lines, starting grids, sector maps, oil positions, and slanted wall cells
   come from the NES assets. All four drivers are freshly rendered from the shared
   `shared/wacky-cart/kart.html` geometry at **10° camera elevation**, with shaded
-  16-entry Genesis palettes (including transparency), five views and five race sizes.
-  The title screen's kart is rendered directly at 64 pixels wide.
+  16-entry Genesis palettes (including transparency), five views and six race sizes
+  (8 to 48 pixels wide). The title screen's kart is rendered directly at 64 pixels wide.
+- The five smaller sizes stay in VRAM. The closest (48×31) would need 480 more tiles, so it
+  stays in ROM. Each rival has a 24-tile slot at `$F000`, the window plane's area, which
+  this game doesn't use. A slot is filled by DMA in vblank, only when that rival's driver or
+  view at that size changes.
 - The driver select follows the NES layout: four framed cards in a row, short names
   underneath, and the selected driver's full name and tagline. Each card is a 64×64
   close-up drawn by `tools/faces.py` after the NES portrait designs, shaded in Genesis

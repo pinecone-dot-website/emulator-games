@@ -30,6 +30,10 @@ u16 screen[64*32], sprites[80*4], depths[40];
 u16 sprite_count, old_buttons, sfx_timer, sfx_period;
 u16 sky[7*64], sky_shown, sky_upload; /* shown sky + 1; no .data section */
 #define MOON_ANGLE 200
+/* The closest kart size streams into per-rival slots in the unused window name table. */
+#define BIG_VRAM 0xf000
+#define BIG_TILE (BIG_VRAM/32)
+u16 big_shown[3], big_upload[3]; /* driver*5+view+1 shown/queued per slot; 0 = none */
 static const char *const names[]={"DUSTY RHINESTONE","JEFF","KIP","BONNIE BRUISER"};
 static const char *const bios[]={"THE RHINESTONE COWBOY","JUST A REGULAR SKELETON","TINY. FAST. ANGRY.","NO BRAKES. NO PROBLEM."};
 extern void enable_interrupts(void);
@@ -296,10 +300,17 @@ static void draw_karts(void){
     for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)if(ds[order[j]]<ds[order[i]]){int k=order[i];order[i]=order[j];order[j]=k;}
     for(int k=0;k<3;k++){
         int i=order[k],depth=ds[i];if(depth==32767)continue;
-        int size=clamp((26000/depth)/8-1,0,4);
+        int size=clamp((26000/depth)/8-1,0,5);
         int diff=(racers[i].angle-heading+16)&255,view=diff>>5;
         int flip=view>4;if(flip)view=8-view;
-        const struct Art *art=&kart_art[racers[i].driver][view][size];
+        const struct Art *art=size<5?&kart_art[racers[i].driver][view][size]:0;
+        struct Art big;
+        if(size==5){
+            /* Rival i owns slot i-1; queue an upload when it needs a different picture. */
+            u16 key=racers[i].driver*5+view+1;
+            if(big_shown[i-1]!=key)big_upload[i-1]=key;
+            big.tile=BIG_TILE+(i-1)*24;big.width=48;big.rows=4;art=&big;
+        }
         int left=xs[i]-art->width/2,y=96+22000/depth-art->rows*8;
         for(int c=0;c<art->width/8;c++){
             int x=left+c*8,ray=clamp((x+4)/8,0,39);
@@ -377,6 +388,11 @@ void game_main(void){
         now=frame_count;while(frame_count==now){}
         dma(screen,PLANE,64*28);dma(sprites,SAT,sprite_count?sprite_count*4:4);
         if(sky_upload){dma(sky,0xe000+5*128,7*64);sky_upload=0;}
+        for(int k=0;k<3;k++)if(big_upload[k]){
+            u16 key=big_upload[k]-1;
+            dma(big_art[key/5][key%5],BIG_VRAM+k*24*32,24*16);
+            big_shown[k]=big_upload[k];big_upload[k]=0;
+        }
         REG32(0xc00004)=vram(0xd002);DATA=state>=3?(u16)(-heading*8)&0x3ff:0;
         palette();
         sound(elapsed);rendered++;

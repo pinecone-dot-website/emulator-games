@@ -96,7 +96,7 @@ for driver in ('dusty','jeff','kip','bonnie'):
     views=[]
     for view in raw[driver]:
         sizes=[]
-        for rows in view:
+        for rows in view[:5]:
             w=len(rows[0]); h=len(rows); th=(h+7)//8
             base=len(tiles)
             for tx in range(w//8):
@@ -106,6 +106,19 @@ for driver in ('dusty','jeff','kip','bonnie'):
         views.append('{'+','.join(sizes)+'}')
     meta.append('{'+','.join(views)+'}')
 lines.append('static const struct Art { u16 tile, width, rows; } kart_art[4][5][5] = {'+','.join(meta)+'};')
+# The closest size (48 px) is not resident: each driver/view is one 24-tile block in ROM,
+# column-major like the others, which the game DMAs into a per-rival slot at $F000 (the
+# unused window name table) when that rival needs it.
+big=[]
+for driver in ('dusty','jeff','kip','bonnie'):
+    for view in raw[driver]:
+        rows=view[5]; w=len(rows[0]); h=len(rows)
+        assert (w,(h+7)//8)==(48,4),(w,h)
+        for tx in range(6):
+            for ty in range(4):
+                big.extend(sum(int(rows[ty*8+y][tx*8+x],16)<<((7-x)*4) for x in range(8)) if ty*8+y<h else 0 for y in range(8))
+blocks=['{'+','.join(f'0x{v:08x}UL' for v in big[i*192:(i+1)*192])+'}' for i in range(20)]
+lines.append('static const u32 big_art[4][5][24*8] = {'+','.join('{'+','.join(blocks[d*5:d*5+5])+'}' for d in range(4))+'};')
 # Larger menu illustrations, retaining each model's unique silhouette.
 portraits=[]
 for driver in ('dusty','jeff','kip','bonnie'):

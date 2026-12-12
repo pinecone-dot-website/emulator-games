@@ -15,6 +15,12 @@
   colour on the other tracks, empty in menus. Its H-scroll is `-heading*8`, and the moon
   sprite uses the same 8 pixels per heading unit; 2048 pixels per turn is four 512-pixel
   plane widths, so the wrap is seamless. Wall-top edge tiles are transparent above the wall.
+- Kart sizes 0–4 are resident tiles. Size 5 (48×31, `big_art` in ROM) streams into three
+  24-tile slots at `$F000` (tiles 1920–1991), the window name table; the window is
+  disabled (registers 0x11/0x12 are 0), so keep it that way or move the slots. Rival i owns
+  slot i−1; `big_shown`/`big_upload` hold driver×5+view+1, and uploads run in the same
+  vblank as the SAT. The build fails if the ROM passes 128 KB, where a DMA source could
+  cross `$20000`.
 - There is no `.data` section: `start.S` only clears BSS. Do not give globals initialisers;
   use zero as the starting state.
 - SAT entries link to the next entry; the last link is zero. Lower SAT indices win overlaps.
