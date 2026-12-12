@@ -4,7 +4,7 @@ Homebrew games and graphics experiments for classic consoles, built as real ROMs
 
 - **[NES](nes/)** — Wacky Cart, a raycaster, driving, mowing, sidescrolling, and demo projects.
 - **[Genesis / Mega Drive](genesis/wacky-cart/)** — Wacky Cart: a first-person kart racer with four drivers, three tracks, AI opponents, and shaded model-rendered sprites.
-- **[Apple II](appleii/)** — reserved for future projects.
+- **[Apple II](appleii/)** — [demo-raycasting](appleii/demo-raycasting/), a hi-res first-person raycaster proof of concept.
 - **[Shared assets](shared/)** — resources shared between projects.
 
 Each game has its own build instructions. To build and play Genesis Wacky Cart:

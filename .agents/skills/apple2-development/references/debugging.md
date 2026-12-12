@@ -40,10 +40,16 @@ Good checks beyond the PNG: run the same input twice and compare peeks (it is de
 
 ## MAME (the real machine)
 
-Needs the user's Apple ROM sets; see `toolchain-macos.md`. Not yet verified on this Mac.
+Verified on this Mac (Dec 2026) with an `apple2ee` set: `appleii/demo-raycasting/tools/mame-test.py` (`make mame`) is a working example.
+
+- **ROM path:** romsets are folders named after the machine or device. In this repo they live in `appleii/roms/` (git-ignored, because the repo is public): `apple2ee/` alone is enough for the enhanced IIe (the parent `apple2e` files aren't needed), plus `a2diskiing/` and `d2fdc/` for the Disk II. `mame -rompath appleii/roms -verifyroms apple2ee` lists what is missing; MAME resolves a relative `-rompath` from its working directory, so pass an absolute path from scripts.
+- **Slot cards need their own ROMs.** By default the IIe gets a Disk II in slot 6 (`a2diskiing` and `d2fdc`: `341-0027-a.p5`, `341-0028-a.rom`) and a card with a Votrax SC-01 in slot 4 (`sc01a.bin`, not here: always pass `-sl4 ""`). With `-sl6 ""` as well, the IIe boots from ROM straight to the Applesoft `]` prompt.
+- **Booting a disk:** `-flop1 game.dsk`. Wait for an event, not a time: `BRUN` of a 35-sector file took 10.6 emulated seconds, so poll RAM for the loaded bytes before measuring anything.
+- **No disk needed to test a raw binary:** in an `-autoboot_script`, write it into RAM with `manager.machine.devices[':maincpu'].spaces.program:write_u8`, then type `CALL 24576` with `manager.machine.natkeyboard:post('CALL 24576\r')`. `post` also drives the program's keys and ESC (`'\27'`). Keys queue up and are typed at MAME's own pace, so a key posted every few frames can still be arriving a second later. Wait before checking an exit, and read the CPU's `state['PC'].value` instead of trusting a screenshot.
+- **Lua gotcha:** a `local x, t = nil, { function() x = 1 end }` closure sets a *global* `x` (the local is not in scope yet inside its own declaration). Declare it on its own line first.
 
 - Run with the debugger: `mame apple2ee -flop1 game.dsk -debug -rompath ~/roms`. The debugger window has breakpoints (`bp 6000`), watchpoints (`wp 0006,2,w`), memory views and single-stepping. MAME's debugger does not import ld65 symbols; keep `game.labels` open beside it.
-- Headless with Lua: `.agents/skills/genesis-development/scripts/mame-run.py` drives any MAME system (screenshots after each step, `--peek` through the CPU bus, `--wav`). For Apple II use `--media=flop1` and pass `--rompath`; its button letters only map Genesis pads, so it cannot press Apple keys yet. For keyboard input, extend its Lua with `manager.machine.natkeyboard:post("L")`.
+- Headless with Lua: `.agents/skills/genesis-development/scripts/mame-run.py` drives any MAME system, but its button letters only map Genesis pads. For Apple II keys use `natkeyboard:post` as above.
 - `mame apple2p` checks II+ compatibility (no lowercase, no up/down arrows, NMOS 6502).
 
 ## In-program diagnostics

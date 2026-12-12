@@ -1,6 +1,6 @@
 # Disks, DOS 3.3 and ProDOS
 
-Nothing in this file has been run on this Mac yet: AppleCommander is not installed and there are no DOS or ProDOS boot images or Apple ROMs here. The commands follow AppleCommander's documentation and cc65's own sample Makefile (`/opt/homebrew/share/cc65/samples/Makefile`, target `samples.dsk`). Verify the first disk you make in an emulator and update this note.
+Verified on this Mac (Dec 2026, AppleCommander 16.1-SNAPSHOT built from source): `ac -dos140`, `ac -p ... B 0x6000`, `ac -ll` and `ac -g`. The demo's binary went onto a DOS 3.3 data disk and came back byte-for-byte identical. Also verified: a copy of the DOS 3.3 System Master (`appleii/disks/`, git-ignored) with a B file added boots in MAME (`apple2ee`), and `BRUN` runs the file (`appleii/demo-raycasting`, `make mame-boot`). The ProDOS recipes have not been run yet. The ProDOS commands follow AppleCommander's documentation and cc65's own sample Makefile (`/opt/homebrew/share/cc65/samples/Makefile`, target `samples.dsk`).
 
 ## Formats
 
@@ -34,7 +34,7 @@ ac -p game.po GAME BIN 0x6000 < game.bin # same, as a ProDOS BIN file
 ac -as game.po GAME < game               # put cc65 AppleSingle output; type and address come from the file
 ac -p game.po GAME.SYSTEM SYS < loader.system   # a SYS file
 ac -l game.po                            # list
-ac -g game.po GAME > out.bin             # get a file back
+ac -g game.po GAME > out.bin             # get a file back, raw (-e exports a B file as a hex dump)
 ac -d game.po GAME                       # delete
 ```
 

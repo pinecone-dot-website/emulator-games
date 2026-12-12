@@ -8,12 +8,12 @@ Status checked 2026-12-11. Re-check versions before giving install instructions.
 | ------------------------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | **cc65** (cc65, ca65, ld65, cl65)    | C compiler, assembler, linker; `apple2`/`apple2enh` targets | Installed, 2.19 from Homebrew. Template verified                                    | `brew install cc65`                                              |
 | **py65** + `scripts/headless-run.py` | ROM-free headless smoke tests                               | Installed in `~/.cache/apple2-headless/venv`. Verified                              | See below                                                        |
-| **AppleCommander** (`ac`)            | Create disk images, put and get files, AppleSingle import   | **Not installed.** 16.0 ships a native macOS arm64 `ac` binary and a Java jar       | https://github.com/AppleCommander/AppleCommander/releases        |
-| **MAME**                             | Accurate emulator with a debugger and Lua scripting         | Installed, 0.289 from Homebrew. **No Apple II ROMs on this Mac**, so not usable yet | `brew install mame`; ROM sets come from the user                 |
+| **AppleCommander** (`ac`)            | Create disk images, put and get files, AppleSingle import   | Built from the checkout at `~/Documents/dev/AppleCommander` (16.1-SNAPSHOT jar); no `ac` on the PATH | https://github.com/AppleCommander/AppleCommander/releases        |
+| **MAME**                             | Accurate emulator with a debugger and Lua scripting         | Installed, 0.289 from Homebrew. ROMs in `appleii/roms/` (git-ignored): `apple2ee`, plus the Disk II (`a2diskiing`, `d2fdc`). Verified, disk booting included | `brew install mame`; ROM sets come from the user                 |
 | **Virtual ][**                       | Mac-native Apple II emulator with a debugger                | Not installed                                                                       | https://www.virtualii.com/ (shareware)                           |
 | **Mariani**                          | Mac port of AppleWin (the reference Windows emulator)       | Not installed                                                                       | https://github.com/sh95014/AppleWin (Mariani builds in Releases) |
 | **Clock Signal (CLK)**               | Multi-system emulator, Apple II/IIe among them              | Not installed; needs ROMs                                                           | https://github.com/TomHarte/CLK                                  |
-| **Java**                             | Only for the AppleCommander jar                             | Not installed (`/usr/bin/java` is the stub)                                         | `brew install openjdk` if you want the jar                       |
+| **Java**                             | Only for AppleCommander (building it, and running the jar)  | `openjdk@25` 25.0.5 from Homebrew, keg-only: `/opt/homebrew/opt/openjdk@25/bin/java` (`/usr/bin/java` is still the stub) | `brew install openjdk@25` (the build wants exactly Java 25) |
 
 OpenEmu has no Apple II core.
 
@@ -52,7 +52,15 @@ Usage is in `debugging.md`. It takes about a second for 300 frames on this Mac.
 
 ## AppleCommander
 
-The command-line tool is `ac`. The native arm64 binary from the releases page needs no Java; macOS quarantines downloaded binaries, so the user has to approve it the first time (System Settings, Privacy & Security, or `xattr -d com.apple.quarantine ac`, which is the user's call to make). The jar works with any Java 17+: `java -jar AppleCommander-ac-16.0.jar ...`. Commands are in `disks-and-dos.md`.
+On this Mac it is built from source:
+
+```sh
+cd ~/Documents/dev/AppleCommander
+JAVA_HOME=/opt/homebrew/opt/openjdk@25 ./gradlew :app:cli-ac:bootJar
+/opt/homebrew/opt/openjdk@25/bin/java -jar app/cli-ac/build/libs/AppleCommander-ac-16.1-SNAPSHOT.jar -l some.dsk
+```
+
+The template's and the demos' Makefiles use that jar when it exists and fall back to `ac` on the PATH (override with `AC=...`). Careful: macOS has its own `/usr/sbin/ac` (login accounting), so a bare `ac` on this Mac is not AppleCommander. The command-line tool is `ac`. The native arm64 binary from the releases page needs no Java; macOS quarantines downloaded binaries, so the user has to approve it the first time (System Settings, Privacy & Security, or `xattr -d com.apple.quarantine ac`, which is the user's call to make). The jar works with any Java 17+: `java -jar AppleCommander-ac-16.0.jar ...`. Commands are in `disks-and-dos.md`.
 
 ## MAME
 
