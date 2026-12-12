@@ -37,10 +37,49 @@ lines.append(f'#define EDGE_BASE {len(tiles)}')
 for color in (3,4,5,6):
     for kind in range(2):
         for cut in range(8):
-            tile([[(1 if kind==0 else color) if y<cut else (color if kind==0 else 2) for x in range(8)] for y in range(8)])
+            tile([[(0 if kind==0 else color) if y<cut else (color if kind==0 else 2) for x in range(8)] for y in range(8)])
 lines.append(f'#define CHECK_TILE {tile([[15 if (x//4+y//4)%2 else 7 for x in range(8)] for y in range(8)])}')
 lines.append(f'#define ROAD_TILE {tile([[2 if (x+y)%4 else 8 for x in range(8)] for y in range(8)])}')
-lines.append(f'#define STAR_TILE {tile([[15 if (x,y)==(3,3) else 1 for x in range(8)] for y in range(8)])}')
+# Moonlight Mile's sky: a panorama on plane B (rows 5-11), scrolled with the heading.
+# Bands: black (transparent, the backdrop) with stars, a dither to navy (1), navy with a few
+# stars, a dither to the horizon glow (9), glow. Twinkling stars use index 4 of palette
+# lines 1-3, which the kart sprites leave unused; the game cycles those entries.
+import random
+rng=random.Random(1985)
+BAYER=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]]
+def dither(lo,hi):
+    return tile([[hi if BAYER[y%4][x%4]<2+y*2 else lo for x in range(8)] for y in range(8)])
+def star(bg,pts,count):
+    out=[]
+    for _ in range(count):
+        x,y=rng.randrange(1,7),rng.randrange(1,7)
+        out.append(tile([[pts.get((px-x,py-y),bg) for px in range(8)] for py in range(8)]))
+    return out
+sparkle={(0,0):15,(1,0):6,(-1,0):6,(0,1):6,(0,-1):6}
+dark=star(0,{(0,0):6},3)+star(0,{(0,0):15},2)+star(0,sparkle,2)
+twinkle=star(0,{(0,0):4},1)+star(0,{(0,0):4,(1,0):4,(-1,0):4,(0,1):4,(0,-1):4},1)
+navy=star(1,{(0,0):6},1)+star(1,{(0,0):15},1)
+fade_in,fade_out=dither(0,1),dither(1,9)
+sky=[]
+for row in range(7):
+    for col in range(64):
+        e={2:fade_in,5:fade_out,6:9}.get(row,1 if row in (3,4) else 0)
+        if row<2 and rng.random()<0.4:
+            e=rng.choice(dark) if rng.random()<0.7 else rng.choice(twinkle)|(rng.randrange(1,4)<<13)
+        elif row in (3,4) and rng.random()<0.25:
+            e=rng.choice(navy)
+        sky.append(e)
+arr('u16','sky_moon[7*64]',sky)
+# A 16x16 crescent moon sprite (column-major tiles), lit white with a grey inner edge.
+moon=[[0]*16 for _ in range(16)]
+for y in range(16):
+    for x in range(16):
+        d=((x-7.5)**2+(y-7.5)**2)**.5
+        cut=((x-11)**2+(y-5.5)**2)**.5
+        if d<6.6 and cut>=5.6: moon[y][x]=6 if cut<6.8 else 15
+lines.append(f'#define MOON_TILE {len(tiles)}')
+for tx in range(2):
+    for ty in range(2): tile([row[tx*8:tx*8+8] for row in moon[ty*8:ty*8+8]])
 lines.append(f'#define CLOUD_TILE {tile([[9 if 2<=y<=5 else 1 for x in range(8)] for y in range(8)])}')
 # Leaderboard faces from the NES ICONS table, in palette 0: '1' is the HUD's dark (7), '2'
 # the driver's minimap colour, '3' white.

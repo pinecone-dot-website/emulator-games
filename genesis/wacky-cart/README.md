@@ -33,7 +33,8 @@ Moonlight Mile, or Zigzag against the other three drivers. Complete three laps;
 the dashboard shows lap, position, and speed, with a live leaderboard and minimap
 above the view. Oil causes spinouts, walls slow the kart, collisions with rivals
 cost speed, and reversing through sectors triggers the wrong-way warning.
-Moonlight Mile has a dark palette and a PSG bass accompaniment.
+Moonlight Mile races under a starry, twinkling night sky with a crescent moon,
+with a PSG bass accompaniment.
 
 ## Port details
 
@@ -51,6 +52,10 @@ Moonlight Mile has a dark palette and a PSG bass accompaniment.
 - The renderer casts 40 rays through a grid, intersecting diagonal barrier faces.
   Each ray spans eight screen pixels. Prebuilt tiles provide wall edges at single-pixel
   vertical resolution, so only the name table needs uploading each frame.
+- Moonlight Mile's sky is a panorama on plane B, hardware-scrolled with the heading so
+  the stars and moon stay fixed in the world. It has a dithered gradient from black through
+  navy to a violet horizon glow, and its twinkling stars cycle spare entries in the rivals'
+  palettes.
 - Rivals are projected, sorted by depth, and clipped in eight-pixel columns against
   the wall depths. The dashboard clips sprites using plane priority.
 - VInt counts display frames; simulation catches up between rendered frames. Maps,
