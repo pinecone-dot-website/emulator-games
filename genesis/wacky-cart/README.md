@@ -41,7 +41,11 @@ Moonlight Mile has a dark palette and a PSG bass accompaniment.
   come from the NES assets. All four drivers are freshly rendered from the shared
   `shared/wacky-cart/kart.html` geometry at **10° camera elevation**, with shaded
   16-entry Genesis palettes (including transparency), five views and five race sizes.
-  Menu portraits are rendered directly at 64 pixels wide.
+  The title screen's kart is rendered directly at 64 pixels wide.
+- The driver select follows the NES layout: four framed cards in a row, short names
+  underneath, and the selected driver's full name and tagline. Each card is a 64×64
+  close-up drawn by `tools/faces.py` after the NES portrait designs, shaded in Genesis
+  colours. `python3 tools/faces.py` writes a review sheet to `build/faces.png`.
   `tools/assets.py` converts the tracks and saved Genesis sprite export at build time;
   it leaves the NES files untouched.
 - The renderer casts 40 rays through a grid, intersecting diagonal barrier faces.
@@ -94,6 +98,7 @@ and 17 on Moonlight Mile in MAME; simulation uses the display-frame clock. Real 
 - `src/game.c`: input, race simulation, raycaster, sprites, menus, HUD, PSG.
 - `tools/assets.py`: deterministic conversion from NES tracks and saved Genesis sprites.
 - `tools/model_sprites.py`: shaded 10° model rendering and Genesis palette export.
+- `tools/faces.py`: driver-select close-ups and their two palette lines.
 - `tools/test.py`: MAME integration tests and controller-driven racing bot.
 - `md.ld`: ROM/RAM placement; `Makefile`: ROM build and checksum.
 

@@ -29,7 +29,6 @@ struct Racer racers[4];
 u16 screen[64*32], sprites[80*4], depths[40];
 u16 sprite_count, old_buttons, sfx_timer, sfx_period;
 static const char *const names[]={"DUSTY RHINESTONE","JEFF","KIP","BONNIE BRUISER"};
-static const char *const shortnames[]={"DUSTY","JEFF ","KIP  ","BONNIE"};
 static const char *const bios[]={"THE RHINESTONE COWBOY","JUST A REGULAR SKELETON","TINY. FAST. ANGRY.","NO BRAKES. NO PROBLEM."};
 extern void enable_interrupts(void);
 static int absn(int n){return n<0?-n:n;}
@@ -48,7 +47,8 @@ static void palette(void){
     REG32(0xc00004)=0xc0000000UL;
     for(int p=0;p<4;p++)for(int c=0;c<16;c++){
         u16 v=pal[c];
-        if(p)v=driver_palettes[state<3?driver:(driver+p)%4][c];
+        /* Driver select: lines 1-2 hold the faces, line 3 the selected driver's colours. */
+        if(p)v=state==1&&p<3?face_palettes[p-1][c]:driver_palettes[state<3?driver:(driver+p)%4][c];
         DATA=v;
     }
 }
@@ -91,6 +91,18 @@ static void finish_sprites(void){
 static void illustration(int x,int y,int who){
     /* Map the selected driver's colour into palette 0 for menu illustrations. */
     for(int c=0;c<8;c++)for(int r=0;r<2;r++)sprite(x+c*8,y+r*24,1,3,portraits[who]+c*6+r*3,1);
+}
+static void card(int i){
+    /* NES-style select card: a framed close-up with the short name underneath. */
+    static const char *const labels[]={"DUSTY","JEFF","KIP","BONNIE"};
+    int x0=i*10,on=i==driver,f=on?FRAME_ON:FRAME_OFF,n=0;
+    screen[5*64+x0]=f;screen[5*64+x0+9]=f|0x0800;screen[14*64+x0]=f|0x1000;screen[14*64+x0+9]=f|0x1800;
+    for(int k=1;k<9;k++){screen[5*64+x0+k]=f+1;screen[14*64+x0+k]=(f+1)|0x1000;}
+    for(int k=6;k<14;k++){screen[k*64+x0]=f+2;screen[k*64+x0+9]=(f+2)|0x0800;}
+    for(int t=0;t<64;t++)screen[(6+t/8)*64+x0+1+t%8]=face_map[i][t];
+    while(labels[i][n])n++;
+    int x=x0+(10-n)/2;text(x,16,labels[i]);
+    if(on)for(int k=0;k<n;k++)screen[16*64+x+k]|=3<<13;
 }
 static void preview(int x,int y){for(int r=0;r<4;r++)for(int c=0;c<8;c++)screen[(y+r)*64+x+c]=preview_base[track_id]+r*8+c;}
 static int solid(int x,int y){
@@ -198,9 +210,9 @@ static void menu(void){
         illustration(128,92,driver);
         center(19,"FOUR DRIVERS. THREE TRACKS.");center(21,"PRESS START");center(26,"A GAS   B BRAKE   D-PAD STEER");
     }else if(state==1){
-        center(1,"CHOOSE YOUR DRIVER");center(6,names[driver]);illustration(128,72,driver);
-        center(17,bios[driver]);center(21,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO CONTINUE");
-        for(int i=0;i<4;i++)screen[20*64+16+i*2]=i==driver?14:8;
+        center(1,"CHOOSE YOUR DRIVER");for(int i=0;i<4;i++)card(i);
+        center(18,names[driver]);center(20,bios[driver]);
+        center(22,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO CONTINUE");
     }else{
         center(1,"CHOOSE YOUR TRACK");center(6,tracks[track_id].name);center(8,tracks[track_id].desc);
         preview(16,11);center(18,track_id==1?"NIGHT RACE / MUSIC ON":"THREE LAPS / THREE RIVALS");
@@ -298,7 +310,8 @@ static void hud(void){
     int order[4]={0,1,2,3};
     for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)if(racers[order[j]].progress>racers[order[i]].progress){int k=order[i];order[i]=order[j];order[j]=k;}
     text(1,0,"WACKY CART");text(15,0,tracks[track_id].name);
-    for(int i=0;i<4;i++){int r=order[i];digit(1+i*7,2,i+1);text(2+i*7,2,shortnames[racers[r].driver]);}
+    /* Leaderboard: each place followed by its driver's face, as on the NES. */
+    for(int i=0;i<4;i++){digit(1+i*4,2,i+1);screen[2*64+2+i*4]=ICON_BASE+racers[order[i]].driver;}
     for(int i=0;i<4;i++){
         static const u16 dots[]={12,10,11,13};
         sprite(248+(racers[i].x>>7)-4,(racers[i].y>>7)-4,1,1,i?dots[racers[i].driver]:14,0);

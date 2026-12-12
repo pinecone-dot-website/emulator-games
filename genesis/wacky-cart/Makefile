@@ -6,7 +6,7 @@ CFLAGS := -m68000 -O2 -ffreestanding -fno-builtin -fomit-frame-pointer -Wall -We
 
 .PHONY: all run test sprites clean
 all: build/wacky-cart.bin
-build/assets.h: tools/assets.py ../../nes/wacky-cart/tools/gfx.py art/kart-sprites.json ../../nes/wacky-cart/art/fonts/nintendo-nes-font/nintendo-nes-font.ttf
+build/assets.h: tools/assets.py tools/faces.py ../../nes/wacky-cart/tools/gfx.py art/kart-sprites.json ../../nes/wacky-cart/art/fonts/nintendo-nes-font/nintendo-nes-font.ttf
 	@mkdir -p build
 	$(PYTHON) tools/assets.py
 build/start.o: src/start.S

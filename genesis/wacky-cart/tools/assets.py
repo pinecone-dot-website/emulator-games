@@ -10,7 +10,7 @@ OUT.mkdir(exist_ok=True)
 tree = ast.parse((NES/'tools/gfx.py').read_text())
 ns = dict(math=math, MW=32, MH=16)
 for node in tree.body:
-    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('MW','CARVE','LEVELS') for t in node.targets):
+    if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('MW','CARVE','LEVELS','ICONS') for t in node.targets):
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'tracks', 'exec'), ns)
     if isinstance(node, ast.FunctionDef) and node.name == 'build_track':
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'tracks', 'exec'), ns)
@@ -42,6 +42,12 @@ lines.append(f'#define CHECK_TILE {tile([[15 if (x//4+y//4)%2 else 7 for x in ra
 lines.append(f'#define ROAD_TILE {tile([[2 if (x+y)%4 else 8 for x in range(8)] for y in range(8)])}')
 lines.append(f'#define STAR_TILE {tile([[15 if (x,y)==(3,3) else 1 for x in range(8)] for y in range(8)])}')
 lines.append(f'#define CLOUD_TILE {tile([[9 if 2<=y<=5 else 1 for x in range(8)] for y in range(8)])}')
+# Leaderboard faces from the NES ICONS table, in palette 0: '1' is the HUD's dark (7), '2'
+# the driver's minimap colour, '3' white.
+DOT_COLOURS=(12,10,11,13)
+lines.append(f'#define ICON_BASE {len(tiles)}')
+for icon,colour in zip(ns['ICONS'],DOT_COLOURS):
+    tile([[{'.':7,'1':7,'2':colour,'3':15}[ch] for ch in row] for row in icon])
 sprite_data=json.loads((OUT.parent/'art/kart-sprites.json').read_text())
 assert sprite_data['elevation']==10 and sprite_data['format']=='genesis-4bpp'
 raw=sprite_data['drivers']
@@ -71,6 +77,32 @@ for driver in ('dusty','jeff','kip','bonnie'):
             tile([[int(rows[ty*8+y][tx*8+x],16) if ty*8+y<len(rows) else 0 for x in range(8)] for y in range(8)])
     portraits.append(base)
 arr('u16','portraits[4]',portraits)
+# Select-screen close-ups: name-table entries for 8x8-tile faces on palette lines 1-2.
+# Identical tiles (plain card background) are shared.
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+import faces
+seen={}
+face_map=[]
+for name,rows in faces.faces().items():
+    entries=[]
+    for ty in range(8):
+        for tx in range(8):
+            p=[rows[ty*8+y][tx*8:tx*8+8] for y in range(8)]
+            key=tuple(map(tuple,p))
+            if key not in seen: seen[key]=tile(p)
+            entries.append(((faces.LINE[name]+1)<<13)|seen[key])
+    face_map.append('{'+','.join(map(str,entries))+'}')
+arr('u16','face_map[4][64]',face_map)
+arr('u16','face_palettes[2][16]',['{'+','.join(map(str,p))+'}' for p in faces.FACE_PALETTES])
+# Card frames in palette-0 colours 14 (selected) and 6 (others): a corner, a top edge and a
+# left edge, flipped into place; the frame is three pixels on each tile's inner side, over
+# the menu background (colour 7).
+for c in (14,6):
+    base=tile([[c if x>=5 and y>=5 else 7 for x in range(8)] for y in range(8)])
+    tile([[c if y>=5 else 7 for x in range(8)] for y in range(8)])
+    tile([[c if x>=5 else 7 for x in range(8)] for y in range(8)])
+    lines.append(f'#define FRAME_{"ON" if c==14 else "OFF"} {base}')
 assert len(tiles)<1536, len(tiles)
 arr('u32',f'tile_data[{len(tiles)*8}]',[f'0x{v:08x}UL' for t in tiles for v in t])
 lines.append(f'#define TILE_COUNT {len(tiles)}')

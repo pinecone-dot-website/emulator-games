@@ -18,7 +18,11 @@
   Keep `art/kart-sprites.json` and `art/driver-sheet.png` alongside the source. Normal builds
   must use this saved export without requiring Chrome or network access. Sprite rows use
   hexadecimal palette indices 0–f, not NES decimal 0–3. Palette 0 is the world/HUD;
-  palettes 1–3 belong to rivals (palette 1 belongs to the selected driver in menus).
+  palettes 1–3 belong to rivals (palette 1 belongs to the selected driver on the title
+  and track screens). On driver select, lines 1–2 hold the faces (Dusty/Jeff, Kip/Bonnie)
+  and line 3 the selected driver's colours for the highlighted name.
+- Driver-select faces come from `tools/faces.py` (64×64, plane tiles, deduplicated). Tile
+  graphics are at 1516 of the 1536 tiles before plane A; check the count when adding art.
 - Keep track and sprite conversion deterministic. Do not execute the NES graphics generator
   as an import: it writes output on import. Extract its track definitions/functions with AST.
 - Tests drive steering/gas through the emulator controller to complete three laps on each
