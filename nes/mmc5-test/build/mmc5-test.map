@@ -1,0 +1,54 @@
+Modules list:
+-------------
+main.o:
+    CODE              Offs=000000  Size=0005A3  Align=00001  Fill=0000
+    RODATA            Offs=000000  Size=000185  Align=00001  Fill=0000
+    BSS               Offs=000000  Size=000001  Align=00001  Fill=0000
+    ZEROPAGE          Offs=000000  Size=000016  Align=00001  Fill=0000
+    HEADER            Offs=000000  Size=000010  Align=00001  Fill=0000
+    BANK0             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK1             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK2             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK3             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK4             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK5             Offs=000000  Size=000002  Align=00001  Fill=0000
+    BANK6             Offs=000000  Size=000002  Align=00001  Fill=0000
+    OAM               Offs=000000  Size=000100  Align=00001  Fill=0000
+    VECTORS           Offs=000000  Size=000006  Align=00001  Fill=0000
+    CHARS             Offs=000000  Size=008000  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                   Start     End    Size  Align
+----------------------------------------------------
+CHARS                 000000  007FFF  008000  00001
+HEADER                000000  00000F  000010  00001
+ZEROPAGE              000000  000015  000016  00001
+OAM                   000200  0002FF  000100  00001
+BSS                   000300  000300  000001  00001
+BANK0                 008000  008001  000002  00001
+BANK1                 008000  008001  000002  00001
+BANK2                 008000  008001  000002  00001
+BANK3                 008000  008001  000002  00001
+BANK4                 008000  008001  000002  00001
+BANK5                 008000  008001  000002  00001
+BANK6                 008000  008001  000002  00001
+CODE                  00E000  00E5A2  0005A3  00001
+RODATA                00E5A3  00E727  000185  00001
+VECTORS               00FFFA  00FFFF  000006  00001
+
+
+Exports list by name:
+---------------------
+
+
+
+Exports list by value:
+----------------------
+
+
+
+Imports list:
+-------------
+

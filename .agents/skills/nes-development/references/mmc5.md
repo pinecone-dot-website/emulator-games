@@ -141,7 +141,7 @@ Compatibility notes from games: Bandit Kings of Ancient China writes PRG RAM map
 | %10  | General RAM         | read/write any time                                        | reads as all `$00`       |
 | %11  | Read-only RAM       | read only                                                  | reads as all `$00`       |
 
-**The trap:** in %00/%01, CPU writes during vblank **may be ignored or corrupt memory**. To fill ExRAM during vblank or with rendering off, switch to **%10**, write, then switch back. With ExRAM mapped as a nametable, `$2006`/`$2007` also reach it while rendering is off (NT at `$2C00` → ExRAM `$5C00`).
+**The trap:** in %00/%01, CPU writes during vblank **may be ignored or corrupt memory**. To fill ExRAM during vblank or with rendering off, switch to **%10**, write, then switch back. **(skill, measured in Mesen by `nes/mmc5-test`)** A mode-%00 write with rendering off doesn't just get dropped: the byte reads back as `$00` afterwards, so it wipes what was there. With ExRAM mapped as a nametable, `$2006`/`$2007` also reach it while rendering is off (NT at `$2C00` → ExRAM `$5C00`).
 
 ### Extended attributes (`$5104` = %01)
 
@@ -166,13 +166,15 @@ AACC CCCC
 
 | Layout                | `$5105` |
 | --------------------- | ------- |
-| Vertical mirroring    | `$50`   |
-| Horizontal mirroring  | `$44`   |
+| Vertical mirroring    | `$44`   |
+| Horizontal mirroring  | `$50`   |
 | Single-screen CIRAM 0 | `$00`   |
 | Single-screen CIRAM 1 | `$55`   |
 | Single-screen ExRAM   | `$AA`   |
 | Single-screen fill    | `$FF`   |
 | Diagonal              | `$14`   |
+
+[NESdev's register table](https://www.nesdev.org/wiki/MMC5#Nametable_mapping_.28.245105.29) names the arrangement. In PPU address order, `$44` selects pages 0, 1, 0, 1 (horizontal arrangement, vertical [mirroring](mirroring.md)). `$50` selects 0, 0, 1, 1 (vertical arrangement, horizontal mirroring).
 
 **Fill mode:** a nametable mapped to 3 returns `$5106` as every tile and `$5107` bits 1-0 as every palette (unless `$5104` = %01, where extended attributes apply instead). CHR banking still applies to the fill tile. It's an instant solid screen for transitions, with no VRAM writes.
 
@@ -204,6 +206,7 @@ $5204 (R): bit 7 = IRQ pending, bit 6 = "in frame" (rendering visible lines), bi
 **How it counts.** The MMC5 watches PPU reads for **three consecutive reads of the same `$2xxx` address**. That's the two dummy nametable fetches at the end of a line plus the first fetch of the next. The next read (the attribute fetch, **PPU dot 4**) marks a new scanline. On the first one of a frame it sets "in frame" and zeroes the counter. After that it increments and compares with `$5203`, setting pending on a match whether or not IRQs are enabled. `/IRQ` is asserted only if enabled **and** pending.
 
 - **Fires at dot 4** of the line, much earlier than MMC3 (around dot 260). For a split from scanline N's top edge, the handler starts near the left of line N, so plan mid-line writes for that.
+- **(skill, measured in Mesen by `nes/mmc5-test`)** With `$5203` = N the IRQ lands on scanline N (184 and 208 tested, two per frame). The CPU enters the handler at dots 27-34: dot 4 + finishing the current instruction + the 7-cycle interrupt sequence. A short handler's first PPU write lands around dot 125-130, mid-line, so the line it's on is split partway across: a `$5105` switch shows fully from line N+1. `$5204` reads `$C0` in the handler and `$00` in NMI.
 - **Doesn't care about PPU A12**, so any pattern-table layout and 8x16 sprites are fine, unlike MMC3.
 - **Multiple splits per frame:** in the handler, read `$5204` (ack) and write a larger `$5203`. The counter keeps running.
 - Counter reset and in-frame clear (and auto-ack): the NMI vector fetch (any CPU read of `$FFFA`/`$FFFB`), the 241st detected line, `$2001` going from both-hidden to shown, and (untested) `$4014` writes. In-frame also clears when the PPU stops reading for 3 CPU cycles (post-render line, or rendering turned off).
@@ -239,7 +242,7 @@ No released game depends on these (Just Breed writes `$5800`, probably as a debu
 
 ## Init sketch
 
-Register values below come from the wiki. **(skill)** No ROM in this repo uses MMC5 yet, so this sequence hasn't been run here. Verify in Mesen before building on it.
+Register values below come from the wiki. **(skill)** This is the init `nes/mmc5-test` runs, and that ROM's self-tests pass in Mesen and jsnes (see its README). It's a working starting point; `nes/mmc5-test/main.s` and `mmc5.cfg` are a complete mapper-5 project to copy.
 
 ```
 ; in the last 8 KB ($E000-$FFFF): $5117 is $FF at power-on
@@ -258,7 +261,7 @@ reset:
     lda #$02
     sta $5104        ; ExRAM as plain RAM while you fill it
     lda #$44
-    sta $5105        ; horizontal mirroring
+    sta $5105        ; vertical mirroring (two pages side by side)
     lda #$00
     sta $5204        ; scanline IRQ off
     sta $5130        ; before any $512x write
@@ -278,6 +281,6 @@ iNES header: mapper 5 = byte 6 high nibble `$5`, byte 7 high nibble `$0`. Set th
 
 ## Testing
 
-- **Mesen:** use this. It has a full MMC5 implementation, and the headless scripts (`mesen-shots.py`, the timing technique in `debugging.md`) apply unchanged.
-- **(skill) jsnes (`headless-run.mjs`):** jsnes 3.1.0 (installed in `~/.cache/nes-headless`) has a mapper 5 with ExRAM modes, fill mode, the split, the multiplier and the scanline IRQ. But it clocks the IRQ at **dot 339**, not dot 4. Its `$5010` read returns 0 (no PCM IRQ). Fine for "does it boot and bank correctly". Check any IRQ timing in Mesen.
+- **Mesen:** use this. It has a full MMC5 implementation, and the headless scripts (`mesen-shots.py`, the timing technique in `debugging.md`) apply unchanged. `nes/mmc5-test/tools/check.py` is a worked example: it logs IRQ entry with `emu.eventType.irq` and register writes with memory callbacks.
+- **(skill) jsnes (`headless-run.mjs`):** jsnes 3.1.0 (installed in `~/.cache/nes-headless`) has a mapper 5 with ExRAM modes, fill mode, the split, the multiplier and the scanline IRQ. `nes/mmc5-test` passes all its self-tests there, with the same IRQ count and `$5204` values as Mesen. But its source clocks the IRQ at **dot 339**, not dot 4, and its `$5010` read returns 0 (no PCM IRQ). Fine for "does it boot and bank correctly". Check any IRQ timing in Mesen. (Unrelated to MMC5: jsnes draws PPUMASK red emphasis as blue.)
 - OpenEmu-Silicon's FCEU and Nestopia cores both include MMC5 code (`~/Documents/dev/OpenEmu-Silicon`). How accurate their split, extended attributes and IRQ timing are hasn't been checked here: play-test only.

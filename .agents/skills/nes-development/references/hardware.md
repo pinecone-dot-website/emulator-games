@@ -30,7 +30,7 @@ Source: https://www.nesdev.org/wiki/PPU_memory_map
 | `$2400` / `$2800` / `$2C00` | Nametables 1, 2, 3, each with its attribute table at `+$3C0`                                |
 | `$3F00-$3F1F`               | Palette RAM: `$3F00` backdrop, `$3F01-$3F0F` 4 BG palettes, `$3F11-$3F1F` 4 sprite palettes |
 
-The console has 2 KB of VRAM, so only two nametables are real. The cartridge wires mirroring:
+The console supplies two 1 KiB CIRAM pages. For fixed two-page boards, the following iNES settings describe how they repeat. See [mirroring](mirroring.md) for mapper control, single-screen and four-screen layouts, and scroll seams.
 
 - **Vertical mirroring** (iNES flags6 bit 0 = 1): `$2000`=`$2800`, `$2400`=`$2C00`. Two screens side by side. Use for horizontal scrolling.
 - **Horizontal mirroring** (bit 0 = 0): `$2000`=`$2400`, `$2800`=`$2C00`. Use for vertical scrolling.
@@ -65,22 +65,35 @@ Rules:
 
 ## OAM (sprites)
 
-Source: https://www.nesdev.org/wiki/PPU_OAM
+See [NESdev, PPU OAM](https://www.nesdev.org/wiki/PPU_OAM) ([revision 23161](https://www.nesdev.org/w/index.php?title=PPU_OAM&oldid=23161)).
 
-64 entries of 4 bytes, normally built in `$0200-$02FF` and DMA'd every frame.
+The PPU's Object Attribute Memory holds 64 sprites. Entry `i` starts at byte `4*i`. Build the same layout in a page-aligned RAM buffer, usually `$0200-$02FF`.
 
-| Byte | Meaning                                                                                                     |
-| ---- | ----------------------------------------------------------------------------------------------------------- |
-| 0    | Y of top minus 1. `$EF` to `$FF` hides the sprite. Cannot be partly off the top.                            |
-| 1    | Tile index. In 8x16 mode, bit 0 picks the table (`$0000`/`$1000`) and the tile pair is `index & $FE`, `+1`. |
-| 2    | Attributes: bits 0-1 palette (sprite palettes 4-7), bit 5 behind background, bit 6 flip H, bit 7 flip V     |
-| 3    | X of left edge. Cannot be partly off the left: hide it with PPUMASK left clipping.                          |
+| Offset | What to write                                                                                                                                                                                          |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| +0     | Top Y minus 1. Stored `$00` starts on line 1. Line 0 and partial clipping above the screen are impossible. Hide unused entries with `$EF-$FF`.                                                         |
+| +1     | Tile index. In 8x8 mode, `$2000` bit 3 selects the pattern table. See below for 8x16.                                                                                                                  |
+| +2     | `VH P---pp` (bits 7 to 0). Vertical flip, horizontal flip, behind opaque background, three unused bits, sprite palette 0–3 (overall 4–7). On PPUs with readable `$2004`, compare against `attr & $E3`. |
+| +3     | Left X. `$F9-$FF` clips at the right edge. Negative X wraps to the right. To mask the leftmost eight pixels for all sprites, clear `$2001` bit 2.                                                      |
 
-- Lower OAM index wins when sprites overlap.
-- At most 8 sprites per scanline. Extras are dropped. Rotate the OAM start index each frame to turn dropouts into flicker.
-- OAM decays if it is not refreshed. DMA every frame, early in vblank. That matters on PAL in particular.
-- Hide unused sprites with Y = `$FF`. Zeroing RAM puts them all at the top left.
-- Don't hardcode OAM slots for objects. Allocate them from a running index each frame (https://www.nesdev.org/wiki/Don%27t_hardcode_OAM_addresses).
+**8x16 example.** With `$2000` bit 5 set, bit 3 is ignored. The index's low bit selects `$0000` or `$1000`. Clear that bit to get the top tile and add one for the bottom. Index `$05` uses tiles `$04/$05` at `$1040-$105F`. Vertical flip puts `$05` above `$04` and reverses both tiles' rows. The bounding box stays put.
+
+### Scanline selection and overlap
+
+During each visible line the PPU clears its private 32-byte secondary OAM to `$FF` and selects the first eight entries in Y range for the **next** line. Even a blank tile consumes a slot. For example, four two-sprite-wide characters on the same row can hide a later bullet anywhere on that row.
+
+At each pixel the earliest opaque sprite wins. Its priority bit then decides whether an opaque background covers it. A later sprite cannot jump ahead by clearing bit 5.
+
+[Allocate entries as you draw](https://www.nesdev.org/wiki/Don%27t_hardcode_OAM_addresses). Reserve entry 0 for a [timed split](frame-and-nmi.md#sprite-0-hit-status-bars-and-splits) if needed. Rotate less important objects in the RAM buffer to share dropouts, keeping each object's pieces in order. Fill leftover Y bytes with `$FF`.
+
+### DMA and refresh
+
+In NMI, set `$2003` to zero and write the buffer's high byte to `$4014`. For example, `$02` transfers `$0200-$02FF` through `$2004`. After the register write the CPU stalls for 513 or 514 cycles depending on alignment (one or two idle cycles plus 256 read/write pairs).
+
+OAM is dynamic RAM. Rendering either layer refreshes it each scanline. Most emulators omit decay, so a successful emulator test can miss a hardware problem.
+
+- **NTSC** — Normal vblank (~1.3 ms) is safe. If forced blank lasts longer, defer DMA until just before restoring rendering.
+- **PAL 2C07** — Complete DMA in the first 24 scanlines of vblank. Forced refresh occupies lines 265–310. With both layers off, decay is still possible outside that interval.
 
 ## Attribute tables
 

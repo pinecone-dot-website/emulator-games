@@ -78,7 +78,7 @@ nmi:
     lda #0
     sta $2003
     lda #>oam_buffer       ; usually $02
-    sta $4014              ; OAM DMA: 513 cycles, do it first
+    sta $4014              ; OAM DMA: 513 or 514 cycles, early in normal vblank
 
     jsr flush_vram_queue   ; nametable or palette updates from the RAM queue
 
@@ -126,7 +126,7 @@ main_loop:
 
 NTSC vblank is about 2,273 CPU cycles.
 
-- OAM DMA: 513 to 514 cycles.
+- OAM DMA: 513 to 514 cycles after the write. See [DMA and refresh](hardware.md#dma-and-refresh) for PAL and extended blanking.
 - Scroll and register restores: roughly 30 cycles.
 - What's left for VRAM: roughly 1,600 to 1,700 cycles. An unrolled `lda abs,x / sta $2007` costs about 8 cycles per byte, so plan on 100 to 160 bytes per frame, at most.
 - A full screen redraw (1 KB of nametable) does not fit. Turn rendering off for scene changes, or stream it in over several frames: one 32-tile column or row per frame is the usual scrolling update.
@@ -146,7 +146,9 @@ NT_UPD_EOF ($FF)                      ; end
 
 ## Sprite 0 hit (status bars and splits)
 
-Sprite 0 hit sets `$2002` bit 6 when an opaque pixel of OAM entry 0 overlaps an opaque background pixel. It is the cheapest way to change scroll partway down the screen, for example a fixed HUD above a scrolling playfield.
+[Sprite 0 hit](https://www.nesdev.org/wiki/PPU_OAM#Sprite_0_hits) sets `$2002` bit 6 at the first opaque overlap of OAM entry 0 and the background. Use it to time a scroll change below a fixed HUD. Both CHR pixel indices must be nonzero. Matching palette colours and behind-background priority still allow a hit, so you can hide the marker behind the HUD.
+
+Reading `$2002` leaves bit 6 set. It clears at dot 1 of the pre-render line. Wait for the old hit to clear before waiting for the new one. Only one hit per frame is detectable.
 
 ```asm
 ; in main or the end of NMI, after setting the scroll for the top part
@@ -163,7 +165,7 @@ It will never hit when:
 
 - BG or sprite rendering is off.
 - The pixel is at x = 255.
-- The pixel is in the leftmost 8 px while clipping hides that side.
+- The pixel is at X = 0–7 and either `$2001` bit 1 or bit 2 is clear. PAL edge blanking alone does not prevent a hit at X = 0, 1 or 254.
 - Either pixel is transparent.
 
 If the hit never happens, the loop hangs. Add an escape (check a frame counter) in shipping code. The spin wastes CPU time until the hit line, so put the split near the top of the screen. For several splits, or splits low on the screen, use the MMC3 scanline IRQ (`mappers.md`).

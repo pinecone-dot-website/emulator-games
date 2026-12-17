@@ -1,0 +1,46 @@
+Modules list:
+-------------
+main.o:
+    CODE              Offs=000000  Size=0015A3  Align=00001  Fill=0000
+    RODATA            Offs=000000  Size=000F12  Align=00001  Fill=0000
+    BSS               Offs=000000  Size=0004B9  Align=00001  Fill=0000
+    ZEROPAGE          Offs=000000  Size=00008F  Align=00001  Fill=0000
+    HEADER            Offs=000000  Size=000010  Align=00001  Fill=0000
+    TABLES            Offs=000000  Size=001500  Align=00001  Fill=0000
+    OAM               Offs=000000  Size=000100  Align=00001  Fill=0000
+    IRQCODE           Offs=000000  Size=000DBD  Align=00001  Fill=0000
+    STARTUP           Offs=000000  Size=000019  Align=00001  Fill=0000
+    CHARS             Offs=000000  Size=008000  Align=00001  Fill=0000
+    VECTORS           Offs=000000  Size=000006  Align=00001  Fill=0000
+
+
+Segment list:
+-------------
+Name                   Start     End    Size  Align
+----------------------------------------------------
+CHARS                 000000  007FFF  008000  00001
+HEADER                000000  00000F  000010  00001
+ZEROPAGE              000000  00008E  00008F  00001
+OAM                   000200  0002FF  000100  00001
+BSS                   000300  0007B8  0004B9  00001
+TABLES                008000  0094FF  001500  00001
+CODE                  009500  00AAA2  0015A3  00001
+IRQCODE               00AB00  00B8BC  000DBD  00001
+RODATA                00B8BD  00C7CE  000F12  00001
+STARTUP               00FFC0  00FFD8  000019  00001
+VECTORS               00FFFA  00FFFF  000006  00001
+
+
+Exports list by name:
+---------------------
+
+
+
+Exports list by value:
+----------------------
+
+
+
+Imports list:
+-------------
+

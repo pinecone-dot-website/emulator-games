@@ -101,6 +101,8 @@ void main(void) {
 
 ## Calling assembly from C
 
+Hot loops are where hand assembly pays. For tricks that make it faster or smaller, see `6502-optimisations.md`.
+
 ```c
 // header
 unsigned char __fastcall__ get_frame(void);
