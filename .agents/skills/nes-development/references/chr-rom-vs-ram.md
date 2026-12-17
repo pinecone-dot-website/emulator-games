@@ -50,7 +50,7 @@ A few boards have both, for example some MMC3 boards. On either type, the PPU on
 
 A character-select screen that shows many fighters' sprites needs CHR RAM, or a CHR ROM mapper with 1 KB sprite banks. According to Nintendo Power, Pro Wrestling's needs led to UNROM.
 
-Juxtaposing many arbitrary tiles on CHR ROM is possible but rare: MMC5's ExGrafix (with limits on vertical scrolling) and MMC4's limited automatic switching.
+Juxtaposing many arbitrary tiles on CHR ROM is possible but rare: MMC5's ExGrafix, i.e. extended attributes (with limits on vertical scrolling; see `mmc5.md`) and MMC4's limited automatic switching.
 
 ## Updating CHR RAM: bandwidth
 

@@ -1,6 +1,6 @@
 ---
 name: nes-development
-description: Build homebrew NES games (6502 assembly with ca65, or C with cc65 and neslib), including the nes-starter-kit engine. Use when writing, building, debugging, or play-testing an NES ROM; when asking about PPU, OAM, sprites, nametables, palettes, vblank and NMI, controllers, APU sound, mappers (NROM, UxROM, MMC1, MMC3), iNES headers, ld65 linker configs, or PRG/CHR banking; or when modifying an nes-starter-kit project (CODE_BANK, banked_call, Tiled maps, sprite definitions). Covers the macOS (Apple Silicon) toolchain and testing ROMs in OpenEmu-Silicon's FCEU and Nestopia cores.
+description: Build homebrew NES games (6502 assembly with ca65, or C with cc65 and neslib), including the nes-starter-kit engine. Use when writing, building, debugging, or play-testing an NES ROM; when asking about PPU, OAM, sprites, nametables, palettes, vblank and NMI, controllers, APU sound, mappers (NROM, UxROM, MMC1, MMC3, MMC5), iNES headers, ld65 linker configs, or PRG/CHR banking; or when modifying an nes-starter-kit project (CODE_BANK, banked_call, Tiled maps, sprite definitions). Covers the macOS (Apple Silicon) toolchain and testing ROMs in OpenEmu-Silicon's FCEU and Nestopia cores. Also the reference for reproducing the NES look and sound outside the console (palette, 16×16 attribute clash, sprite limits, APU character) in a modern renderer or synth.
 ---
 
 # NES development
@@ -30,12 +30,14 @@ If the user has not said which, ask once. For "I just want to explore", recommen
 | `references/hardware.md`             | CPU and PPU memory maps, PPU registers, OAM and sprites, nametables, attributes, palettes, controllers, APU, iNES header             |
 | `references/frame-and-nmi.md`        | Init and reset code, the frame loop, what to do in NMI, vblank budget, sprite 0 hit, raster splits                                   |
 | `references/mappers.md`              | Choosing a board, banking PRG or CHR, the UxROM, MMC1 and MMC3 register sequences, linker configs                                    |
+| `references/mmc5.md`                 | Using MMC5 (mapper 5, ExROM): PRG/CHR banking, PRG RAM, ExRAM and extended attributes (per-tile palette and bank), fill mode, vertical split, its scanline IRQ, multiplier, expansion audio |
 | `references/chr-rom-vs-ram.md`       | Deciding between CHR ROM and CHR RAM; uploading tiles at runtime; converting NROM to CHR RAM; tile animation and compression options |
 | `references/c-and-cc65.md`           | Writing C for the NES: neslib API, performance rules, zero page, mixing C and assembly with `__fastcall__`                           |
 | `references/debugging.md`            | A ROM shows a black screen, garbage, flicker, or a crash; using Mesen's debugger; testing in OpenEmu                                 |
 | `references/starter-kit-engine.md`   | Working inside an nes-starter-kit project: layout, build, ROM map, banking macros, config files                                      |
 | `references/starter-kit-cookbook.md` | A specific starter-kit change: sprites, enemies, maps, HUD, text, music, saving, title screen                                        |
 | `references/nesdev-index.md`         | Finding the right NESdev Wiki page for anything not covered here                                                                     |
+| `references/look-and-sound.md`       | Art direction and audio character: the 64-colour palette as an array, attribute clash, pattern budget, APU timbre and mixing, and reproducing the NES look/sound in a modern renderer or synth |
 
 ## The rules that cause most bugs
 

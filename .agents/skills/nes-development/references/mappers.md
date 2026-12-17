@@ -1,6 +1,6 @@
 # Mappers and banking
 
-Sources: https://www.nesdev.org/wiki/Programming_mappers and the NROM, UNROM, MMC1 and MMC3 pages it links to. For board-by-board details, see https://www.nesdev.org/wiki/Mapper.
+Sources: https://www.nesdev.org/wiki/Programming_mappers and the NROM, UNROM, MMC1 and MMC3 pages it links to. MMC5 has its own file: `mmc5.md`. For board-by-board details, see https://www.nesdev.org/wiki/Mapper.
 
 ## Choosing a board
 
@@ -12,6 +12,7 @@ Sources: https://www.nesdev.org/wiki/Programming_mappers and the NROM, UNROM, MM
 | **MMC1** (1)        | Up to 256 KB (512 on SUROM)                                                | Banked 4 or 8 KB, ROM or RAM | Battery saves, switchable mirroring. Used by the starter kit (SKROM).              |
 | **MMC3** (4)        | Up to 512 KB in 8 KB banks                                                 | 1 or 2 KB banks              | Scanline IRQ for splits and parallax. Fine-grained CHR.                            |
 | **UNROM 512** (30)  | 512 KB                                                                     | 32 KB RAM, 4 banks           | Common for modern homebrew carts (NESmaker). Self-flash saves. No PRG RAM.         |
+| **MMC5** (5)        | Up to 1 MB in 8/16/32 KB banks, up to 128 KB PRG RAM                      | 1/2/4/8 KB banks, up to 1 MB | Per-tile palettes and CHR banks, independent 8x16 sprite banks, A12-free scanline IRQ, split screen, multiplier, extra audio. See `mmc5.md`. |
 
 Rule of thumb: start on NROM. Move to UxROM or MMC1 when 32 KB runs out. Use MMC3 when you need raster IRQs. Check what a cartridge maker (for example InfiniteNESLives) sells before committing, if you want physical carts.
 
@@ -137,6 +138,10 @@ The counter is clocked by PPU A12 rising edges, so background tiles must come fr
 - **8x16 sprites and mid-frame blanking.** Odd tile numbers alone aren't enough if rendering goes off mid-frame while sprites are in range of the next line. The pre-render line then fetches leftover secondary-OAM bytes (Y, attribute, X) as tile numbers. In 8x16 mode an even one reads `$0000`, so A12 rises twice and the counter gets an extra clock. Every split that frame lands a line early: about 1 frame in 10 in the raycaster, from a fist sprite reaching below the view. Fix: 8x8 mode (PPUCTRL bit 5 clear, bit 3 set) from the blanking through vblank, the pre-render line and the HUD, where every sprite fetch is `$1000` whatever the byte. Switch to 8x16 with a `$2000` write in the first split IRQ, above any 8x16 sprite, and back before blanking. HUD sprites are then 8x8: put their picture in the odd tile of a pair.
 - **Delay loops in an IRQ must not cross a page.** A taken `bne` into another page costs a cycle more, every pass. In the raycaster, an unrelated edit higher in the file moved the blanking delay loop across a page: 11 passes, ~30 dots late, into the next line. Put the handler in its own page-aligned segment (`align = $100` in the ld65 config) and add `.assert >loop = >*, error, "..."` after each timing loop.
 - **Reset with 32 KB PRG.** Only `$C000-$FFFF` is fixed at power-on. A stub there sets R6 = 0 and R7 = 1, so the image is linear, like NROM.
+
+## MMC5 (mapper 5)
+
+Too big for this file: registers, ExRAM, extended attributes, split screen, scanline IRQ, audio and an init sketch are in `mmc5.md`.
 
 ## ld65 linker configs
 
