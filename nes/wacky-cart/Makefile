@@ -8,7 +8,7 @@ all: $(ROM)
 $(B):
 	mkdir -p $(B)
 
-$(B)/tables.inc: tools/gfx.py tools/portraits.py art/kart-sprites.json | $(B)
+$(B)/tables.inc: tools/gfx.py tools/portraits.py tools/title.py art/kart-sprites.json | $(B)
 	python3 tools/gfx.py $(B)
 
 $(B)/chr.bin: $(B)/tables.inc

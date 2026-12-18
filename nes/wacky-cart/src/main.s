@@ -211,7 +211,7 @@ msg_timer:   .res 1
 src:         .res 2
 sfx_ptr:     .res 2        ; NMI's pulse-1 sequence (hi byte 0: none)
 sfx_wait:    .res 1
-irq_phase:   .res 1        ; 0-3: next IRQ is a split, 4: the upload
+irq_phase:   .res 1        ; 0-3 race splits, 4 upload, 5+ title strips
 sp_ctrl:     .res 4        ; per split: PPUCTRL and the scroll's x for what's below it (NMI
 sp_x:        .res 4        ;   sets the sky's, split 0)
 nmi_t:       .res 1
@@ -550,7 +550,7 @@ main_loop:
 
 ; ---------------------------------------------------------------------------
 ; Title and driver select. Static screens with their own banks; the race's NMI work, splits
-; and upload all wait until the race.
+; and upload all wait until the race. Title uses its own CHR splits.
 
 ; Expand a static nametable to PPUDATA with rendering off. 1..127 literals,
 ; $81..$FF repeat the next byte 1..127 times. Y walks across page boundaries.
@@ -631,7 +631,9 @@ done:
 ; Just after an NMI (so in vblank): NMI and rendering off
 .proc screen_off
     jsr wait_nmi
+    sei
     lda #0
+    sta MMC3_IRQ_OFF
     sta PPUCTRL
     sta PPUMASK
     rts
@@ -644,7 +646,7 @@ done:
     rts
 .endproc
 
-; The title: the name, a kart, PRESS START blinking (background palette 1's colour 2)
+; The title uses both background banks, with no sprites.
 .proc title_screen
     lda #TITLE_SONG
     jsr music_start
@@ -657,29 +659,21 @@ done:
     lda #<title_pal
     ldx #>title_pal
     jsr load_menu
-    lda #2                 ; the kart: Dusty's, from its chunk in R2
-    sta MMC3_SEL
-    lda #TITLE_KART_BK
-    sta MMC3_DATA
-    ldx #0
-:   lda title_oam,x
-    sta oam+8,x
-    inx
-    cpx #TITLE_SPRS * 4
-    bne :-
     jsr screen_on
+    lda #3
+    sta menu
+    cli
     lda #0
     sta pressed
 loop:
     jsr wait_nmi
-    lda nmi_count          ; blink: off 16 frames in 64
-    and #$30
-    cmp #$30
-    bne :+
-    lda #$0F
-    bne :++
-:   lda #$30
-:   sta pal_buf+6
+    lda nmi_count          ; flash the gold paint and START chevrons
+    and #$1F
+    cmp #5
+    lda #$27
+    bcs :+
+    lda #$37
+:   sta pal_buf+2
     lda pressed
     and #BTN_START | BTN_A
     beq loop
@@ -4016,7 +4010,24 @@ text_done:
     lda #0
     sta PPUSCROLL
     sta PPUSCROLL
-    jsr read_pad
+    lda menu
+    cmp #3
+    bne :+
+    lda #0
+    sta MMC3_SEL
+    lda #BK_TITLE
+    sta MMC3_DATA
+    lda #1
+    sta MMC3_SEL
+    lda #BK_TITLE+2
+    sta MMC3_DATA
+    lda #5
+    sta irq_phase
+    lda #TITLE_LATCH
+    sta MMC3_LATCH
+    sta MMC3_RELOAD
+    sta MMC3_IRQ_ON
+:   jsr read_pad
     lda nmi_btn
     eor #$FF
     and buttons
@@ -4073,13 +4084,33 @@ stop:
 
 .include "music.s"
 
-; MMC3 IRQs. Phases 0-2, the line before rows 4, 8 and 12 begin: switch one background bank
-; in that line's hblank (dots ~249-324: after its last tile fetch, before the next line's
-; first), then the other one, whose tiles the next few rows don't use. Phase 3, in the view's
-; last line: rendering off at its end, and the finished frame goes into the nametable while the bottom of the
-; screen is black anyway. 512 bytes, ~4.1k cycles.
-; Its own page-aligned segment: a delay loop's branch that crosses a page takes a cycle more
-; per pass, and an edit anywhere above once moved the blanking ~30 dots late that way.
+.proc title_irq
+    sta MMC3_IRQ_OFF
+    txa                    ; phase 5 replaces slot 0 with strip 2, then 1 with 3, etc.
+    eor #1
+    and #1
+    sta MMC3_SEL
+    txa
+    asl a
+    clc
+    adc #BK_TITLE-6
+    sta MMC3_DATA
+    inc irq_phase
+    lda title_delays-5,x
+    beq done
+    sta MMC3_LATCH
+    sta MMC3_RELOAD
+    sta MMC3_IRQ_ON
+done:
+    pla
+    tax
+    pla
+    rti
+.endproc
+
+; Race IRQs 0-3 switch banks in hblank. Phase 4 blanks the view at line 183
+; and uploads up to 320 bytes. Page-align the timing loops so edits to CODE
+; can't change cycles by pushing a loop branch across a page.
 .segment "IRQCODE"
 .proc irq
     pha
@@ -4087,8 +4118,9 @@ stop:
     pha
     ldx irq_phase
     cpx #4
-    bne split
-    jmp upload
+    bcc split
+    beq upload
+    jmp title_irq
 split:
     sta MMC3_IRQ_OFF       ; acknowledge
     sta MMC3_IRQ_ON
@@ -4251,10 +4283,6 @@ qxneg:                      ; per quadrant: $80 if the ray goes -x, -y
     .byte $00, $80, $80, $00
 qyneg:
     .byte $00, $00, $80, $80
-title_pal:                  ; the title: text, PRESS START (blinks), -, the big name; the
-                            ;   kart's tyres dark grey (black on black would vanish)
-    .byte $0F,$0F,$30,$0F, $0F,$0F,$30,$0F, $0F,$0F,$30,$0F, $0F,$30,$25,$0F
-    .byte $0F,$30,$2D,$0F, $0F,$2D,$25,$30, $0F,$0F,$1A,$30, $0F,$0F,$27,$30
 track_pal:                  ; track select: text, then each track's card (road white, barriers
     .byte $0F,$0F,$30,$0F, $0F,$0F,$30,$1A, $0F,$0F,$30,$12, $0F,$0F,$30,$27   ; in a colour)
     .byte $0F,$30,$2D,$0F, $0F,$0F,$12,$30, $0F,$0F,$1A,$30, $0F,$0F,$27,$30

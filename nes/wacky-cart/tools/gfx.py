@@ -1012,7 +1012,7 @@ banks += [bank(d0)] + [bank(d) for d in d1]
 
 # ------------------------------------------------------------------ title and driver select
 # Two screens before the race, with banks of their own (no splits there): M0 (R0) the driver
-# portraits, M1 (R1) the font (at the same numbers as in the race) and the big title letters.
+# portraits, M1 (R1) the font (at the same numbers as in the race) and track text.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import portraits                                           # noqa: E402
 
@@ -1051,34 +1051,7 @@ CARD_REMAP = [(0, 1, 2), (0, 1, 2), (0, 2, 3), (0, 1, 2)]
 drv_tiles = [portrait_tiles(d[0], CARD_REMAP[i]) for i, d in enumerate(DRIVERS)]
 assert len(m0) <= 128, len(m0)
 
-# the title, 2x the font: white with a pink drop shadow (background palette 3)
-TITLE = "KART RACER"
-TITLE_COLS = len(TITLE) * 2                                # 16 px a letter
-strip = [[0] * (TITLE_COLS * 8 + 2) for _ in range(17)]
-for i, ch in enumerate(TITLE):
-    for gy, row in enumerate(FONT.get(ch, ["........"] * 8)[:7]):
-        for gx, b in enumerate(row):
-            if b == "1":
-                for dy in range(2):
-                    for dx in range(2):
-                        X, Y = i * 16 + gx * 2 + dx, gy * 2 + dy
-                        strip[Y][X] = 1
-                        if strip[Y + 1][X + 1] == 0:
-                            strip[Y + 1][X + 1] = 2
 m1 = dict(font_A1)
-title_nt, t_idx = [], {}
-for ty in range(2):
-    for tx in range(TITLE_COLS):
-        px = [[strip[ty * 8 + y][tx * 8 + x] for x in range(8)] for y in range(8)]
-        if not any(any(r) for r in px):
-            title_nt.append(0)
-            continue
-        t = tile(px)
-        if t not in t_idx:
-            t_idx[t] = len(t_idx) + 1
-            m1[t_idx[t]] = t
-        title_nt.append(128 + t_idx[t])
-assert len(t_idx) < FONT_LOCAL
 MENU_BANK = len(banks)
 banks += [bank(m0), bank(m1)]                              # 9 M0, 10 M1
 KART_BANK = len(banks)                                     # 11+: the kart chunks, two a bank
@@ -1116,22 +1089,6 @@ def attrs(areas):
             out.append(v)
     return out
 
-
-# Title: the big name, a line, PRESS START (palette 1, which blinks), a kart (sprites)
-t_screen = screen([(10, 9, "TITLE TO COME"), (22, 10, "PRESS START")],
-                  [(6, (32 - TITLE_COLS) // 2, TITLE_COLS, title_nt)])
-emit_screen("title_nt", t_screen + attrs([(6, 7, 0, 31, 3), (22, 23, 8, 23, 1)]))
-# its kart: the front view at the biggest size, in blue, in the middle
-front = kart_lists[(0 * NVIEWS + 4) * len(KART_W) + len(KART_W) - 1]   # Dusty, front, biggest
-rows5 = kart_rows[-1]
-toam = []
-for i, t in enumerate(front):
-    if t:
-        tx, p = divmod(i, rows5)
-        toam += [118 + 16 * p - 1, t, 1, 108 + 8 * tx]
-emit("title_oam", toam)
-const("TITLE_SPRS", len(toam) // 4)
-const("TITLE_KART_BK", "KART_BK0 + 0 * NVIEWS + 4")                # its chunk, in R2
 
 # Select: the four cards (portraits) in a row, short names under them, the highlighted
 # one's name and tagline (rows 18, 20: written by NMI), how to pick
@@ -1205,6 +1162,15 @@ lines.append("trk_text_lo:\n    .lobytes " + ",".join(f"trk_text{n}" for n in ra
 lines.append("trk_text_hi:\n    .hibytes " + ",".join(f"trk_text{n}" for n in range(len(LEVELS))))
 TRACK_BANK = len(banks)
 banks += [bank(m2)]
+import title
+title_nt, strips, clocks = title.pack(title.draw(DRIVERS, FONT), tile)
+emit_screen("title_nt", title_nt + attrs(title.AREAS))
+emit("title_pal", title.PALETTE + [15]*16)
+const("BK_TITLE", 2*len(banks))
+const("TITLE_LATCH", clocks[0])
+emit("title_delays", [b-a-1 for a,b in zip(clocks, clocks[1:])] + [0])
+for strip in strips:
+    banks.append(bank({v:k for k,v in strip.items()}))
 for name, k in (("BK_A0", 0), ("BK_A1", 1), ("BK_B0", 2), ("BK_B1", 3), ("BK_B0D", 4),
                 ("BK_B1D", 5), ("BK_A0D", 6), ("BK_A1D", 7), ("BK_B8L", B8L_BANK), ("BK_SPR", SPR_BANK),
                 ("BK_M0", MENU_BANK), ("BK_M1", MENU_BANK + 1), ("BK_M2", TRACK_BANK)):

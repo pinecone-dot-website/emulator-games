@@ -17,3 +17,9 @@ The NES branch starts at `33fd6ff`. This log describes player-visible behaviour 
 - Start the associated piece on entry. Keep a steady beat independent of rendering speed. Menus add a quiet octave doubling and short percussion. Leave space for engine, skids, countdown and lap sounds in races.
 - NES effects temporarily take the melody channel. Genesis can keep the voices separate. Preserve the audible priority of feedback over music.
 - Reference checks are `make check` for the menus and `make play` for complete races. Screen compression is specific to the NES cartridge.
+
+## Title
+
+- Replace the placeholder with a two-line, leaning WACKY CART logo in gold and pink. Checkers flank the second line. Pulse the gold highlights and the arrows around PRESS START. Accept Start or A.
+- Match the supplied photo and the box art in `shared/wacky-cart/concept-art`. Dusty wears aviators and a white suit in the largest pink kart. Jeff and Bonnie flank him in green and blue. Kip drives the tiny orange kart up front.
+- See `tools/title.py` for the composition and `make shots` for a reference frame in `build/shots/01-20.png`. The Genesis port can use its own palette and plane layout.
