@@ -24,9 +24,9 @@ local function signed(addr) local v=mem:read_u16(addr);return v>=32768 and v-655
 local function check(ok,msg) if not ok then error('FAIL '..msg) end;print('PASS '..msg) end
 local function shot(name) screen:snapshot(name..'.png') end
 local frame,phase,wp=0,0,1
-local race_start,render_start,finished=0,0,false
+local race_start,render_start=0,0
 local max_progress=-999
-local pause_x,pause_y
+local pause_x,pause_y,finish_time
 emu.register_frame_done(function()
  local ok,err=pcall(function()
  frame=frame+1
@@ -48,6 +48,8 @@ emu.register_frame_done(function()
   check(word('countdown')==0,'countdown completes');phase=1;race_start=frame;render_start=mem:read_u32(S.rendered);shot('race')
  end
  if phase==1 then
+  if frame==640 then shot('corner') end
+  if frame==1600 then check(word('song_id')==TRACK and word('song_loops')>0,'race soundtrack loop') end
   local x,y=signed(S.racers),signed(S.racers+2)
   local target=WP[wp];local dx=target[1]-x;local dy=target[2]-y
   if dx*dx+dy*dy<100*100 then wp=wp%#WP+1;target=WP[wp];dx=target[1]-x;dy=target[2]-y end
@@ -60,28 +62,49 @@ emu.register_frame_done(function()
   local progress=signed(S.racers+6);max_progress=math.max(max_progress,progress)
   if frame%1800==0 then print(string.format('BOT t=%d progress=%d wp=%d x=%d y=%d',frame,progress,wp,x,y)) end
   if word('state')==4 then
-   check(max_progress>100,'three laps driven with controller inputs');shot('finish');finished=true
+   check(max_progress>100,'three laps driven with controller inputs')
    local count=mem:read_u32(S.rendered)-render_start
-   print(string.format('RATE %.1f rendered frames/sec',count*60/(frame-race_start)))
+   print(string.format('RATE %.1f rendered frames/sec',count*word('hz')/(frame-race_start)))
    phase=2;race_start=frame;press('')
   end
   if frame>22000 then error('FAIL bot did not finish, progress='..max_progress) end
  elseif phase==2 then
-  if frame==race_start+10 then shot('finish') end
-  if frame==race_start+20 then press('Start') end
-  if frame==race_start+35 then press('') end
-  if frame==race_start+50 then check(word('state')==1,'finish restart');press('Start') end
-  if frame==race_start+65 then press('') end
-  if frame==race_start+80 then press('Start') end
-  if frame==race_start+95 then press('') end
-  if frame==race_start+120 then
-   -- Controlled state fixtures exercise hazards without relying on the racing bot to hit oil.
-   mem:write_u16(S.countdown,0);mem:write_u16(S.racers,OIL[1]);mem:write_u16(S.racers+2,OIL[2]);mem:write_u16(S.speed,0)
+  local age=frame-race_start
+  if age==10 then
+   shot('finish')
+   finish_time=mem:read_u32(S.race_time)
+   check(finish_time>0 and mem:read_u32(S.best_time+4*TRACK)==finish_time,'best time stored')
   end
-  if frame==race_start+135 then check(word('spin')>0,'oil spin');shot('oil');press('Start') end
+  if age==20 then press(({'Start','C','B'})[TRACK+1]) end
+  if age==35 then press('') end
+  if age==50 then
+   check(mem:read_u32(S.best_time+4*TRACK)==finish_time,'best time retained')
+   if TRACK==2 then
+    check(word('state')==2 and word('track_id')==2,'results to picker')
+    shot('picker');press('Start')
+   else
+    check(word('state')==3 and word('track_id')==TRACK*2 and word('countdown')>0,
+          TRACK==0 and 'results retry' or 'results next')
+   end
+  end
+  if age==65 then press('') end
+  if age==110 then
+   check(word('state')==3 and word('driver')==1 and word('lap')==1 and mem:read_u32(S.race_time)==0,'fresh grid, driver retained')
+   shot('choice')
+  end
+  if age==120 then
+   -- Controlled state fixtures exercise hazards without relying on the racing bot to hit oil.
+   mem:write_u16(S.countdown,0);mem:write_u16(S.racers,OIL[1]);mem:write_u16(S.racers+2,OIL[2]);mem:write_u16(S.speed,10)
+  end
+  if frame==race_start+135 then check(word('spin')>0,'RAM fixture: oil spin');shot('oil');press('Start') end
   if frame==race_start+150 then press('');pause_x=word('racers');pause_y=mem:read_u16(S.racers+2) end
   if frame==race_start+180 then
-   check(word('paused')==1 and word('racers')==pause_x and mem:read_u16(S.racers+2)==pause_y,'pause freezes race');shot('paused')
+   check(word('paused')==1 and word('racers')==pause_x and mem:read_u16(S.racers+2)==pause_y,'RAM fixture: pause during spin');shot('paused')
+   press('Start')
+  end
+  if age==195 then press('') end
+  if age==340 then
+   check(word('spin')==0 and word('heading')==192 and word('paused')==0,'RAM fixture: two turns, original heading recovered')
    print('ALL PASS track '..TRACK);manager.machine:exit()
   end
  end
@@ -94,7 +117,8 @@ def run(track,system):
     l=ns['LEVELS'][track]
     lua='local S={'+','.join(f'{n}={a}' for n,a in syms.items() if re.fullmatch(r'[a-zA-Z_]\w*',n))+'}\n'
     lua+='local TRACK='+str(track)+'\nlocal WP={'+','.join('{%d,%d}'%(x*256,y*256) for x,y in l['track'])+'}\n'
-    lua+='local OIL={%d,%d}\n'%tuple(round(v*256) for v in l['oil'][0])
+    grid=ns['LEVELS'][2 if track==1 else track]
+    lua+='local OIL={%d,%d}\n'%tuple(round(v*256) for v in grid['oil'][0])
     with tempfile.TemporaryDirectory(prefix='wacky-test-') as work:
         script=Path(work)/'test.lua';script.write_text(lua+LUA)
         cmd=[os.environ.get('MAME','mame'),system,'-cart',str(HERE/'build/wacky-cart.bin'),'-video','none','-sound','none','-nothrottle','-skip_gameinfo','-seconds_to_run','420','-snapshot_directory',str(out),'-cfg_directory',work,'-nvram_directory',work,'-autoboot_script',str(script)]

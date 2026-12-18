@@ -63,6 +63,12 @@ enable_interrupts:
     rts
 vint:
     addq.l #1,frame_count
+    movem.l d0-d1/a0-a1,-(sp)
+    jsr sample_pad
+    tst.w presenting
+    bne 1f
+    jsr audio_frame
+1:  movem.l (sp)+,d0-d1/a0-a1
 hint:
     rte
 exception:

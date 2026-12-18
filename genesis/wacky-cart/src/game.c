@@ -10,24 +10,29 @@ typedef signed long s32;
 #define REG8(a) (*(volatile u8 *)(a))
 #define CTRL REG16(0xc00004)
 #define DATA REG16(0xc00000)
-#define PSG REG8(0xc00011)
 #define UP 1
 #define DOWN 2
 #define LEFT 4
 #define RIGHT 8
 #define B 16
+#define C 32
 #define A 64
 #define START 128
 #define SAT 0xd800
 #define PLANE 0xc000
 volatile u32 frame_count;
-u32 ticks, rendered;
-u16 state, driver, track_id, buttons, countdown, place, wrong_way, spin, paused;
-s16 speed, heading;
+u32 ticks, rendered, race_time, best_time[3];
+u16 new_best, hz, lap_notice, lap, steering;
+#define TRACKS 3
+volatile u16 state, paused, sfx_timer, sfx_period;
+u16 driver, track_id, buttons, countdown, place, wrong_way, spin;
+volatile s16 speed;
+s16 heading;
 struct Racer { s16 x,y,angle,progress,sector,wp,spin; u16 driver; };
 struct Racer racers[4];
 u16 screen[64*32], sprites[80*4], depths[40];
-u16 sprite_count, old_buttons, sfx_timer, sfx_period;
+u16 sprite_count, road_phase, on_oil, slide_heading;
+volatile u16 held, edges;
 u16 sky[7*64], sky_shown, sky_upload; /* shown sky + 1; no .data section */
 #define MOON_ANGLE 200
 /* The closest kart size streams into per-rival slots in the unused window name table. */
@@ -38,29 +43,59 @@ static const char *const names[]={"DUSTY RHINESTONE","JEFF","KIP","BONNIE BRUISE
 static const char *const bios[]={"THE RHINESTONE COWBOY","JUST A REGULAR SKELETON","TINY. FAST. ANGRY.","NO BRAKES. NO PROBLEM."};
 extern void enable_interrupts(void);
 static int absn(int n){return n<0?-n:n;}
+#include "audio.h"
 static int clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
 static u32 vram(u16 a){return 0x40000000UL|((u32)(a&0x3fff)<<16)|(a>>14);}
-static void dma(const void *src,u16 addr,u16 words){
+static void transfer(const void *src,u32 dest,u16 words){
     u32 s=(u32)src>>1;
     CTRL=0x9300|(words&255); CTRL=0x9400|(words>>8);
     CTRL=0x9500|(s&255); CTRL=0x9600|((s>>8)&255); CTRL=0x9700|((s>>16)&127);
-    volatile u32 command=vram(addr)|0x80;
-    REG32(0xc00004)=command;
+    /* Two word writes, with the low command word sourced from work RAM. */
+    u32 command=dest|0x80;
+    volatile u16 low=command;
+    CTRL=command>>16;CTRL=low;
 }
+static void dma(const void *src,u16 addr,u16 words){
+    transfer(src,vram(addr),words);
+}
+static u16 colours[64];
 static void palette(void){
+    if(!state){
+        u16 phase=(frame_count>>2)&15;
+        for(int i=0;i<64;i++){
+            u16 colour=title_palette[i];
+            if(i>=6&&i<=10&&phase==i-6)colour=0xeee;
+            if(i==61 && phase<4)colour=0xeee;
+            colours[i]=colour;
+        }
+        return;
+    }
     u16 pal[16]={0x0000,0x0e84,0x0666,0x0eee,0x002e,0x0028,0x0aaa,0x0222,0x0444,0x0eca,0x06e6,0x006e,0x0a4e,0x0e84,0x00ee,0x0eee};
-    if(track_id==1 && state>=3){pal[1]=0x0420;pal[2]=0x0222;pal[8]=0x0442;pal[9]=0x0624;}
-    REG32(0xc00004)=0xc0000000UL;
+    if(track_id==1 && state>=3){pal[1]=0x0420;pal[2]=0x0222;pal[3]=0xaaa;pal[4]=0x006;pal[5]=0x204;pal[6]=0x666;pal[8]=0x0442;pal[9]=0x0624;}
     for(int p=0;p<4;p++)for(int c=0;c<16;c++){
         u16 v=pal[c];
         /* Driver select: lines 1-2 hold the faces, line 3 the selected driver's colours. */
         if(p)v=state==1&&p<3?face_palettes[p-1][c]:driver_palettes[state<3?driver:(driver+p)%4][c];
+        if(state==1&&p==3&&c==7)v=0x222; /* dark ink behind the selected name */
         /* Moonlight Mile's twinkling stars: index 4 of lines 1-3, out of phase. */
         if(p&&c==4&&track_id==1&&state>=3){
             static const u16 twinkle[8]={0x0222,0x0444,0x0888,0x0ccc,0x0eee,0x0ccc,0x0888,0x0444};
-            v=twinkle[((frame_count>>3)+p*3)&7];
+            v=twinkle[((ticks>>3)+p*3)&7];
         }
-        DATA=v;
+        colours[p*16+c]=v;
+    }
+}
+/* Title and racing share the pattern area. Only change banks with display off. */
+static void patterns(int title){
+    REG32(0xc00004)=vram(0);
+    if(title){
+        for(unsigned i=0;i<sizeof title_tiles/4;i++)REG32(0xc00000)=title_tiles[i];
+        dma(city_map,0xe000,64*28);
+    }else{
+        for(int i=0;i<TILE_COUNT*8;i++)REG32(0xc00000)=tile_data[i];
+        for(int i=0;i<768;i++)REG32(0xc00000)=preview_tiles[i];
+        REG32(0xc00004)=vram(0xe000);
+        for(int i=0;i<64*14;i++)REG32(0xc00000)=0;
     }
 }
 static void init_video(void){
@@ -69,13 +104,12 @@ static void init_video(void){
     for(int i=0;i<24;i++)CTRL=regs[i];
     REG32(0xc00004)=vram(0);for(int i=0;i<16384;i++)REG32(0xc00000)=0;
     REG32(0xc00004)=0x40000010UL;for(int i=0;i<40;i++)DATA=0;
-    REG32(0xc00004)=vram(0);
-    for(int i=0;i<TILE_COUNT*8;i++)REG32(0xc00000)=tile_data[i];
-    for(int i=0;i<768;i++)REG32(0xc00000)=preview_tiles[i];
+    patterns(1);
     palette();
-    PSG=0x9f;PSG=0xbf;PSG=0xdf;PSG=0xff;
+    transfer(colours,0xc0000000UL,64);
+    init_audio();
     REG8(0xa10009)=0x40;
-    CTRL=0x8174;enable_interrupts();
+    CTRL=0x8134;enable_interrupts();
 }
 static u16 read_pad(void){
     REG8(0xa10003)=0x40;__asm__ volatile("nop\n\tnop");
@@ -84,6 +118,20 @@ static u16 read_pad(void){
     v|=(REG8(0xa10003)&48)<<2;
     REG8(0xa10003)=0x40;
     return (~v)&255;
+}
+/* Sample every VInt, including the ones spent drawing a slow corner. */
+void sample_pad(void){
+    u16 next=read_pad();
+    edges|=next&~held;
+    held=next;
+}
+static u16 take_buttons(void){
+    __asm__ volatile("move.w #0x2700,%%sr" ::: "memory");
+    buttons=held;
+    u16 pressed=edges;
+    edges=0;
+    enable_interrupts();
+    return pressed;
 }
 static void fill(int x,int y,int w,int h,u16 t){for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)screen[j*64+i]=t;}
 static void text(int x,int y,const char *s){while(*s && x<40){screen[y*64+x++]=16+(*s++-32);}}
@@ -98,10 +146,6 @@ static void sprite(int x,int y,int cols,int rows,int tile,int pal){
 static void finish_sprites(void){
     if(sprite_count)sprites[(sprite_count-1)*4+1]&=0xff00;
     else for(int i=0;i<4;i++)sprites[i]=0;
-}
-static void illustration(int x,int y,int who){
-    /* Map the selected driver's colour into palette 0 for menu illustrations. */
-    for(int c=0;c<8;c++)for(int r=0;r<2;r++)sprite(x+c*8,y+r*24,1,3,portraits[who]+c*6+r*3,1);
 }
 static void card(int i){
     /* NES-style select card: a framed close-up with the short name underneath. */
@@ -144,7 +188,9 @@ static void update_progress(int i){
     if(absn(delta)<n/4){
         int before=r->progress;
         r->progress+=delta;
-        if(i==0&&delta){wrong_way=delta<0?120:0;if(delta>0&&before>=0&&before/n!=r->progress/n)effect(140,24);}
+        if(i==0&&delta){wrong_way=delta<0?120:0;if(delta>0&&before>=0&&before/n!=r->progress/n){
+            lap_notice=90;effect(140,24);
+        }}
     }
     r->sector=s;
 }
@@ -156,15 +202,24 @@ static void start_race(void){
         r->angle=192;r->wp=0;r->spin=0;r->driver=(driver+i)%4;
         r->sector=sector(r->x,r->y);r->progress=r->sector-t->nsec;
     }
+    road_phase=on_oil=0;
+    ticks=race_time=0;lap=1;lap_notice=new_best=steering=0;
     heading=192;speed=0;spin=0;wrong_way=0;place=4;countdown=240;paused=0;state=3;
+    song_request=track_id+1;
     effect(420,15);
 }
 static void race_tick(void){
     const struct Track *t=&tracks[track_id];struct Racer *p=&racers[0];
     if(paused||state==4)return;
     if(countdown){countdown--;if(countdown%60==0)effect(countdown?420:180,20);return;}
+    race_time++;
+    steering=buttons&(LEFT|RIGHT);
+    if(lap_notice)lap_notice--;
     if(wrong_way)wrong_way--;
-    if(spin){spin--;heading=(heading+9)&255;speed=3;}
+    if(spin){
+        spin--;heading=(heading+4)&255;
+        if(!(spin&3)&&absn(speed)>4)speed+=speed<0?1:-1;
+    }
     else{
         if(buttons&LEFT)heading=(heading-2)&255;
         if(buttons&RIGHT)heading=(heading+2)&255;
@@ -173,13 +228,20 @@ static void race_tick(void){
         else if(!(ticks&7)){if(speed>0)speed--;else if(speed<0)speed++;}
     }
     p->angle=heading;
-    int dx=((s16)sine[(heading+64)&255]*speed)>>8,dy=((s16)sine[heading]*speed)>>8;
+    int travel=spin?slide_heading:heading;
+    road_phase+=speed;
+    int dx=((s16)sine[(travel+64)&255]*speed)>>8,dy=((s16)sine[travel]*speed)>>8;
     int radius=36;
     if(!solid(p->x+dx+(dx<0?-radius:radius),p->y))p->x+=dx;
     else if(speed){speed-=speed/4;effect(750,4);}
     if(!solid(p->x,p->y+dy+(dy<0?-radius:radius)))p->y+=dy;
     else if(speed){speed-=speed/4;effect(750,4);}
-    for(int k=0;k<2;k++)if(!spin&&absn(p->x-t->oil[k][0])<55&&absn(p->y-t->oil[k][1])<55){spin=90;effect(900,40);}
+    int oil=0;
+    for(int k=0;k<2;k++)if(absn(p->x-t->oil[k][0])<55&&absn(p->y-t->oil[k][1])<55)oil=1;
+    if(oil&&!on_oil&&!spin&&speed){
+        slide_heading=heading;spin=128;effect(900,40);
+    }
+    on_oil=oil;
     update_progress(0);
     for(int i=1;i<4;i++){
         struct Racer *r=&racers[i];int lane=(i==1?60:i==2?-60:0);
@@ -198,41 +260,79 @@ static void race_tick(void){
         update_progress(i);
     }
     place=1;for(int i=1;i<4;i++)if(racers[i].progress>p->progress)place++;
-    if(p->progress>=3*t->nsec){state=4;effect(100,90);}
+    lap=clamp(p->progress/t->nsec+1,1,3);
+    if(p->progress>=3*t->nsec){
+        state=4;effect(100,90);
+        if(!best_time[track_id] || race_time<best_time[track_id]){
+            best_time[track_id]=race_time;new_best=1;
+        }
+    }
 }
-static void sound(int elapsed){
-    if(state>=3 && !paused){
-        int period=800-absn(speed)*35;
-        PSG=0xa0|(period&15);PSG=(period>>4)&63;PSG=0xb9;
-    }else PSG=0xbf;
-    if(sfx_timer){PSG=0x80|(sfx_period&15);PSG=(sfx_period>>4)&63;PSG=0x94;sfx_timer=sfx_timer>elapsed?sfx_timer-elapsed:0;}
-    else PSG=0x9f;
-    /* Moonlight Mile's Am-F-C-G bass accompaniment, one note per 15 ticks. */
-    if(track_id==1&&state==3&&!paused&&!countdown){
-        static const u16 notes[]={508,339,254,339,640,427,320,427,856,571,428,571,762,508,381,508};
-        int n=notes[(ticks/15)&15];PSG=0xc0|(n&15);PSG=(n>>4)&63;PSG=0xda;
-    }else PSG=0xdf;
+/* Keep times as raw display ticks, converting only when drawing the HUD. */
+static void timer(int x,int y,u32 duration){
+    u32 seconds=duration/hz;
+    int minutes=(seconds/60)%100,sec=seconds%60,cs=(duration%hz)*100/hz;
+    text(x,y,"00:00.00");
+    digit(x,y,minutes/10);digit(x+1,y,minutes%10);
+    digit(x+3,y,sec/10);digit(x+4,y,sec%10);
+    digit(x+6,y,cs/10);digit(x+7,y,cs%10);
 }
 static void menu(void){
+    if(!state){
+        for(int y=0;y<28;y++)for(int x=0;x<40;x++)screen[y*64+x]=title_map[y*40+x];
+        return;
+    }
     fill(0,0,40,28,7);fill(0,0,40,2,0);fill(0,26,40,2,0);
     for(int x=0;x<40;x++){screen[3*64+x]=CHECK_TILE;screen[24*64+x]=CHECK_TILE;}
-    if(state==0){
-        center(6,"W A C K Y   C A R T");center(8,"16-BIT GRAND PRIX");
-        illustration(128,92,driver);
-        center(19,"FOUR DRIVERS. THREE TRACKS.");center(21,"PRESS START");center(26,"A GAS   B BRAKE   D-PAD STEER");
-    }else if(state==1){
+    if(state==1){
         center(1,"CHOOSE YOUR DRIVER");for(int i=0;i<4;i++)card(i);
         center(18,names[driver]);center(20,bios[driver]);
         center(22,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO CONTINUE");
     }else{
-        center(1,"CHOOSE YOUR TRACK");center(6,tracks[track_id].name);center(8,tracks[track_id].desc);
-        preview(16,11);center(18,track_id==1?"NIGHT RACE / MUSIC ON":"THREE LAPS / THREE RIVALS");
-        center(21,"LEFT / RIGHT TO CHOOSE");center(26,"A STARTS RACE   B GOES BACK");
+        center(1,"CHOOSE YOUR TRACK");
+        for(int i=0;i<TRACKS;i++){
+            int x=3+13*i;
+            int f=i==track_id?FRAME_ON:FRAME_OFF;
+            for(int k=0;k<8;k++){
+                screen[7*64+x+k]=f+1;screen[12*64+x+k]=(f+1)|0x1000;
+                for(int r=0;r<4;r++)screen[(8+r)*64+x+k]=preview_base[i]+r*8+k;
+            }
+            for(int r=8;r<12;r++){
+                screen[r*64+x-1]=f+2;screen[r*64+x+8]=(f+2)|0x0800;
+            }
+            screen[7*64+x-1]=f;screen[7*64+x+8]=f|0x800;
+            screen[12*64+x-1]=f|0x1000;screen[12*64+x+8]=f|0x1800;
+            digit(x+3,5,i+1);
+        }
+        center(14,tracks[track_id].name);center(16,tracks[track_id].desc);
+        if(best_time[track_id]){text(13,19,"BEST");timer(18,19,best_time[track_id]);}
+        else center(19,"THREE LAPS / THREE RIVALS");
+        center(22,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO RACE   B DRIVERS");
     }
 }
 /* 40 eight-pixel rays. Prebuilt edge tiles retain pixel-accurate wall heights. */
+static void column(int col,int h,int wall,int post){
+    int top=96-(track_id==2?0:h/4),bottom=96+h;
+    int y=40;
+    u16 *out=&screen[5*64+col];
+    while(y+8<=top){*out=0;out+=64;y+=8;}
+    if(y<top){
+        *out=(post?POST:EDGE_BASE+(wall-3)*16)+(top-y);
+        out+=64;y+=8;
+    }
+    while(y+8<=bottom){*out=post?POST:wall;out+=64;y+=8;}
+    if(y<bottom){
+        *out=(post?POST+7:EDGE_BASE+(wall-3)*16+8)+(bottom-y);
+        out+=64;y+=8;
+    }
+    while(y<192){
+        *out=y>=136&&(((y>>3)-(road_phase>>6))&3)==0?ROAD_TILE:2;
+        out+=64;y+=8;
+    }
+}
 static void draw_world(void){
     struct Racer *p=&racers[0];
+    int prev_h=0,prev_wall=3,prev_post=0;
     for(int col=0;col<40;col++){
         int a=(heading+ray_offsets[col])&255;
         int dx=sine[(a+64)&255],dy=sine[a];
@@ -266,23 +366,14 @@ static void draw_world(void){
         }
         int depth=clamp(((s32)(s16)dist*(s16)ray_cos[col])>>8,16,2048);depths[col]=depth;
         int h=hit?clamp(22000/depth,2,90):0;
-        int top=96-(track_id==2?0:h/4),bottom=96+h;
         int wall=(cell>=3?(cell-3)&1:(cx+cy)&1)?4:3;
         if(depth>650)wall=wall==4?5:6;
-        for(int row=5;row<24;row++){
-            int y0=row*8,t;
-            if(y0+8<=top){
-                /* Moonlight Mile's sky is plane B, scrolled with the heading. */
-                t=track_id==1?0:1;
-                int cloud=(col+(heading>>2))%40;
-                if(track_id!=1&&row==7&&cloud>5&&cloud<13)t=CLOUD_TILE;
-            }else if(y0>=bottom)t=(row>16&&((row+(ticks>>3))&3)==0)?ROAD_TILE:2;
-            else if(y0<top)t=EDGE_BASE+(wall-3)*16+(top-y0);
-            else if(y0+8>bottom)t=EDGE_BASE+(wall-3)*16+8+(bottom-y0);
-            else t=wall;
-            screen[row*64+col]=t;
-        }
+        /* Delay one column to see both neighbours before marking the near edge. */
+        if(col)column(col-1,prev_h,prev_wall,prev_post||(prev_h>=32&&prev_h-h>=12));
+        prev_post=col&&h>=32&&h-prev_h>=12;
+        prev_h=h;prev_wall=wall;
     }
+    column(39,prev_h,prev_wall,prev_post);
 }
 static int project(int x,int y,int *sx,int *depth){
     int dx=x-racers[0].x,dy=y-racers[0].y;
@@ -319,7 +410,7 @@ static void draw_karts(void){
     }
     for(int i=0;i<2;i++){
         int x,d;if(project(tracks[track_id].oil[i][0],tracks[track_id].oil[i][1],&x,&d)&&d<1500&&d<depths[clamp(x/8,0,39)]){
-            int w=clamp(5000/d,1,4);for(int c=0;c<w;c++)sprite(x-w*4+c*8,96+22000/d,1,1,7,0);
+            int w=clamp(5000/d,1,4);for(int c=0;c<w;c++)sprite(x-w*4+c*8,96+22000/d,1,1,OIL_TILE+w*(w-1)/2+c,0);
         }
     }
 }
@@ -329,17 +420,26 @@ static void moon(void){
     if(track_id==1)sprite(152+d*8,44,2,2,MOON_TILE,0);
 }
 static void set_sky(void){
-    /* Plane B rows 5-11: the night panorama, a plain sky behind the wall tops, or empty. */
+    /* Plane B rows 5-11: day or night panorama behind the wall tops, or empty. */
     u16 want=state>=3?track_id:3;
     if(want+1==sky_shown)return;
-    for(int i=0;i<7*64;i++)sky[i]=want==1?sky_moon[i]:want<3?1:0;
+    for(int i=0;i<7*64;i++)sky[i]=want==1?sky_moon[i]:want<3?sky_day[i]:0;
     sky_shown=want+1;sky_upload=1;
 }
 static void hud(void){
     fill(0,0,40,5,7);preview(31,0);
     int order[4]={0,1,2,3};
     for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)if(racers[order[j]].progress>racers[order[i]].progress){int k=order[i];order[i]=order[j];order[j]=k;}
-    text(1,0,"WACKY CART");text(15,0,tracks[track_id].name);
+    text(1,0,tracks[track_id].name);
+    text(1,4,"TIME");timer(6,4,race_time);
+    if(paused||state==4){
+        text(18,0,paused?"PAUSED":"RESULTS");
+        text(17,1,paused?"START RESUME":"START RETRY");
+        text(17,2,"C     NEXT");text(17,3,"B     TRACKS");
+        if(state==4){text(17,4,"FINISH");digit(24,4,place);text(25,4,place==1?"ST":place==2?"ND":place==3?"RD":"TH");}
+    }else if(best_time[track_id]){
+        text(17,4,"BEST");timer(22,4,best_time[track_id]);
+    }
     /* Leaderboard: each place followed by its driver's face, as on the NES. */
     for(int i=0;i<4;i++){digit(1+i*4,2,i+1);screen[2*64+2+i*4]=ICON_BASE+racers[order[i]].driver;}
     for(int i=0;i<4;i++){
@@ -348,43 +448,64 @@ static void hud(void){
         sprites[(sprite_count-1)*4+2]|=0x8000;
     }
     fill(0,24,40,4,7);fill(0,24,40,1,CHECK_TILE);
-    text(1,26,"LAP");digit(5,26,clamp(racers[0].progress/tracks[track_id].nsec+1,1,3));text(6,26,"/3");
+    text(1,26,"LAP");digit(5,26,lap);text(6,26,"/3");
     text(10,26,"POS");digit(14,26,place);text(26,26,"SPEED");
     int mph=absn(speed)*8;digit(32,26,mph/100);digit(33,26,mph/10%10);digit(34,26,mph%10);
-    /* Dashboard wheel, responding to steering. */
-    for(int c=0;c<6;c++)screen[26*64+18+c]=c==0||c==5?15:8;
-    screen[27*64+19]=15;screen[27*64+22]=15;
-    screen[26*64+20+((buttons&LEFT)?-1:(buttons&RIGHT)?1:0)]=14;
-    if(countdown){fill(14,12,12,3,0);if(countdown>180)center(13,"GET READY");else digit(19,13,(countdown+59)/60);}
-    else if(ticks%60<40&&wrong_way){fill(13,6,14,1,0);center(6,"WRONG WAY!");}
-    if(spin){fill(15,7,10,1,0);center(7,"SPIN OUT!");}
-    if(paused){fill(12,11,16,5,0);center(12,"PAUSED");center(14,"START TO RESUME");}
-    if(state==4){fill(8,10,24,7,0);center(11,"FINISH!");text(14,13,"PLACE");digit(21,13,place);center(15,"START TO RACE AGAIN");}
+    int pose=spin?1+((spin>>3)&1):steering&LEFT?1:steering&RIGHT?2:0;
+    for(int r=0;r<3;r++)for(int c=0;c<8;c++)
+        screen[(25+r)*64+16+c]=wheel[pose*24+r*8+c];
+    if(paused)return;
+    if(state==4){
+        center(24,new_best?"NEW BEST TIME":"RACE COMPLETE");
+    }else if(countdown){
+        fill(14,12,12,3,7);if(countdown>180)center(13,"GET READY");else digit(19,13,(countdown+59)/60);
+    }else if(spin)center(6,"SPIN OUT!");
+    else if(wrong_way&&ticks%60<40)center(6,"WRONG WAY!");
+    else if(race_time<45)center(6,"GO!");
+    else if(lap_notice)center(6,lap==3?"FINAL LAP":"LAP 2");
+}
+static void navigate(u16 pressed){
+    if(state<3){
+        if(pressed&(LEFT|RIGHT)){
+            if(state==1)driver=(driver+((pressed&LEFT)?3:1))%4;
+            if(state==2)track_id=(track_id+((pressed&LEFT)?TRACKS-1:1))%TRACKS;
+            effect(250,6);
+        }
+        if(pressed&B){if(state)state--;}
+        else if(pressed&(A|START)){if(state<2)state++;else start_race();}
+    }else if(paused||state==4){
+        if(pressed&START){if(paused)paused=0;else start_race();}
+        else if(pressed&C){track_id=(track_id+1)%TRACKS;start_race();}
+        else if(pressed&B){state=2;paused=0;sfx_timer=0;}
+    }else if(pressed&START)paused=1;
 }
 void game_main(void){
+    hz=REG8(0xa10001)&0x40?50:60;
     init_video();u32 last=frame_count;
     for(;;){
         u32 now=frame_count;int elapsed=clamp(now-last,1,30);last=now;
-        buttons=read_pad();u16 pressed=buttons&~old_buttons;old_buttons=buttons;
-        if(state<3){
-            if(pressed&(LEFT|RIGHT)){
-                if(state==1)driver=(driver+((pressed&LEFT)?3:1))%4;
-                if(state==2)track_id=(track_id+((pressed&LEFT)?2:1))%3;
-                effect(250,6);
-            }
-            if(pressed&B){if(state)state--;}
-            else if(pressed&(A|START)){if(state<2)state++;else start_race();}
-        }else if(pressed&START){if(state==4)state=1;else paused=!paused;}
-        if(state>=3)for(int i=0;i<elapsed;i++){ticks++;race_tick();}
-        else ticks+=elapsed;
+        u16 pressed=take_buttons();
+        u16 was_paused=paused,old_state=state;
+        navigate(pressed);
+        if(state!=old_state&&state<3)song_request=4+state;
+        if(was_paused||state!=old_state)elapsed=1;
+        if(state==3&&!paused){
+            for(int i=0;i<elapsed&&state==3;i++){ticks++;race_tick();}
+        }
         sprite_count=0;
         if(state<3)menu();else{draw_world();draw_karts();moon();hud();}
-        set_sky();
+        if((state==0)!=(old_state==0)){
+            CTRL=0x8134;
+            patterns(state==0);
+        }
+        if(state)set_sky();
         if(state>=3){
             for(int y=0;y<5;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
             for(int y=24;y<28;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
         }
         finish_sprites();
+        palette();
+        presenting=1;
         now=frame_count;while(frame_count==now){}
         dma(screen,PLANE,64*28);dma(sprites,SAT,sprite_count?sprite_count*4:4);
         if(sky_upload){dma(sky,0xe000+5*128,7*64);sky_upload=0;}
@@ -393,8 +514,9 @@ void game_main(void){
             dma(big_art[key/5][key%5],BIG_VRAM+k*24*32,24*16);
             big_shown[k]=big_upload[k];big_upload[k]=0;
         }
-        REG32(0xc00004)=vram(0xd002);DATA=state>=3?(u16)(-heading*8)&0x3ff:0;
-        palette();
-        sound(elapsed);rendered++;
+        REG32(0xc00004)=vram(0xd002);DATA=state>=3?(u16)(-heading*8)&0x3ff:state?0:(frame_count>>2)&511;
+        transfer(colours,0xc0000000UL,64);
+        CTRL=0x8174;
+        audio_frame();presenting=0;rendered++;
     }
 }
