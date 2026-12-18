@@ -18,16 +18,17 @@ If the user has not said which, ask once. For "I just want to explore", recommen
 
 ## Reference files (load on demand)
 
-| File                             | Read it when                                                                                                   |
-| -------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `references/toolchain-macos.md`  | Installing or running anything: m68k-elf binutils/gcc, MAME, SGDK via Docker, BlastEm, art and music tools     |
-| `references/hardware.md`         | 68000 memory map, I/O and version register, TMSS, the ROM header, controllers, the Z80 bus, regions and timing |
-| `references/vdp.md`              | VDP ports and command words, every register, VRAM layout, tiles, palettes, planes, scrolling, sprites, DMA     |
-| `references/frame-and-vblank.md` | Init order, the frame loop, what to do in VInt, DMA budget per frame, H-interrupt raster effects, lag          |
-| `references/sound.md`            | PSG and YM2612 registers, Z80 bus requests, sound drivers (XGM, Echo), trackers                                |
-| `references/sgdk.md`             | Working in SGDK: project layout, build, rescomp `.res` resources, sprites, maps, input, sound, common APIs     |
-| `references/debugging.md`        | Black screen, garbage tiles, a crash or freeze, address errors; the MAME runner and debugger; BlastEm          |
-| `references/sources.md`          | Finding the right document or forum thread for anything not covered here                                       |
+| File                             | Read it when                                                                                                                                                          |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `references/toolchain-macos.md`  | Installing or running anything: m68k-elf binutils/gcc, MAME, SGDK via Docker, BlastEm, art and music tools                                                            |
+| `references/hardware.md`         | 68000 memory map, I/O and version register, TMSS, the ROM header, controllers, the Z80 bus, regions and timing                                                        |
+| `references/vdp.md`              | VDP ports and command words, every register, VRAM layout, tiles, palettes, planes, scrolling, sprites, DMA                                                            |
+| `references/frame-and-vblank.md` | Init order, the frame loop, what to do in VInt, DMA budget per frame, H-interrupt raster effects, lag                                                                 |
+| `references/sound.md`            | PSG and YM2612 registers, Z80 bus requests, sound drivers (XGM, Echo), trackers                                                                                       |
+| `references/sgdk.md`             | Working in SGDK: project layout, build, rescomp `.res` resources, sprites, maps, input, sound, common APIs                                                            |
+| `references/debugging.md`        | Black screen, garbage tiles, a crash or freeze, address errors; the MAME runner and debugger; BlastEm                                                                 |
+| `references/sega-manual.md`      | What Sega's own Genesis manual (Technical Overview + Sound Software Manual) covers, where its facts went, and its errors (YM2612 operator order, PAL line count, ...) |
+| `references/sources.md`          | Finding the right document or forum thread for anything not covered here                                                                                              |
 
 ## The rules that cause most bugs
 

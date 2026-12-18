@@ -5,7 +5,7 @@ Source: https://www.nesdev.org/wiki/6502_assembly_optimisations, read from the w
 ## When it matters on the NES (skill)
 
 - **Vblank is ~2,270 CPU cycles (NTSC)** and OAM DMA takes 513. NMI code is the first place cycles pay off: see `frame-and-nmi.md`.
-- **Raster and IRQ code is timed, not just fast.** Any change to a timed path moves every write after it. Re-measure with `scripts/mesen-timing.py` after optimising it, and keep timing loops from crossing pages (`mappers.md`, MMC3 notes).
+- **Raster and IRQ code is timed, not just fast.** Any change to a timed path moves every write after it. Re-measure with `scripts/mesen-timing.py` (or the cycle harness in `cycle-counting.md`) after optimising it, and keep timing loops from crossing pages (`mappers.md`, MMC3 notes).
 - **Page-crossing penalties** decide whether a "saving" is real: `abs,X`, `abs,Y` and `(zp),Y` reads cost +1 cycle when the index crosses a page; a taken branch costs +1, or +2 if it lands in another page. Read-modify-write (`inc abs,X`) and stores always pay the extra cycle.
 - **In C** (`c-and-cc65.md`) none of this applies to the compiler's output directly, but it does to `__fastcall__` assembly helpers, which is where hot code should live.
 

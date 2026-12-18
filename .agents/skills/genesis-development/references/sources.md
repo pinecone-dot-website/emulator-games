@@ -1,6 +1,6 @@
 # Where to look
 
-Compiled 2026-12 from memory of the standard references, not fetched; check a link before quoting it to the user.
+Compiled 2026-12 from memory of the standard references, not fetched, except where an entry says it was read; check a link before quoting it to the user.
 
 ## Best starting points
 
@@ -10,7 +10,7 @@ Compiled 2026-12 from memory of the standard references, not fetched; check a li
 
 ## Hardware documents
 
-- _Genesis Software Manual_ and _Genesis Technical Overview_ (Sega, 1989-ish), scanned on Sega Retro (https://segaretro.org): the official register and header documentation. A few details are wrong or incomplete; later community docs correct them.
+- _Genesis Technical Overview_ and _Genesis Sound Software Manual_ (Sega, confidential; Nemesis's repaired HTML edition): **read in full 2026-12-18** and folded into these references, cited as "Sega manual §n". Its map, the facts it added and its errors (with the YM2612 operator order measured in MAME) are in `sega-manual.md`. Scans are also on Sega Retro (https://segaretro.org).
 - Charles MacDonald's _Sega Genesis VDP documentation_ (genvdp.txt): the classic community VDP reference; DMA, timing, sprite limits.
 - Nemesis and Eke's VDP and YM2612 research on SpritesMind (sprite masking rules, DMA bandwidth tables, FIFO behavior).
 - _MC68000 Programmer's Reference Manual_ (Motorola/NXP): the instruction set, cycle counts, exceptions.

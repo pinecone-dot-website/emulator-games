@@ -47,8 +47,16 @@ Uses: change H-scroll mode or VSRAM per line (water ripples, perspective floors)
 
 - An H-interrupt handler must be short: H-blank is about 73 68000 cycles of the 488 per line. Do the register or CRAM write first, then the bookkeeping.
 - Changing register values mid-line shows a glitch on that line; writes must land in H-blank. Status bit 2 tells you when you are in H-blank.
+- **You change the next line, not this one.** The H-interrupt fires just before H-blank, and the VDP fetches the next line's settings in about 36 clocks, so writes in the handler affect the line after the one that triggered it (Sega manual §2.3).  Measure where a split actually lands (MAME debugger, or `debugging.md`) rather than counting by hand.
 - Long-running raster effects compete with DMA in V-blank: avoid enabling the H-interrupt over V-blank lines.
 
 ## Reading the H/V counter
 
 `move.w $C00008, d0`: high byte is the V counter (the line, with jumps around V-blank), low byte the H counter (non-linear). Good enough for "which line am I on", not for cycle-exact timing.
+
+From the Sega manual (§2.6):
+
+- **Both halves are 8 bits.** V runs `$00-$DF` over the 224 visible lines (`$00-$EF` in V30). H drops its lowest bit, so it reads pixel ÷ 2: up to about `$7F` (H32) or `$9F` (H40) across the visible line.
+- **In interlace modes** the V counter's lowest bit is replaced by its 9th bit, so it still fits in 8 bits.
+- **Sega says the value is not valid during V-blank.** It jumps there, so check you're in active display (status bit 3 clear) before trusting it.
+- **Latching:** with register 0 bit 1 set, the counter freezes when the TH pin is triggered (light guns), with a level 2 external interrupt if that's enabled (register 11 bit 3 and the port's control bit 7).

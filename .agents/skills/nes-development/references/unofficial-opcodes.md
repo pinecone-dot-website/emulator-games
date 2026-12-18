@@ -97,7 +97,7 @@ None of them change any register or flag. That makes them better than `bit` for 
 - **Deliberate PPU reads:** `nop $2002` resets the `$2005/$2006` write latch, like `bit $2002` but without changing N, V or Z. `nop $2007` advances the VRAM address by 1 or 32 without loading anything into A. Both come from the wiki.
 - **Portable 2-byte skip:** `$89` is `BIT #imm` on the 65C02, HuC6280 and 65816, where it also sets N, V and Z. It's the one to use if the code may run on those CPUs. _Puzznic_ uses `$89`; _Beauty and the Beast_ uses `$80`.
 - **`cld`, `sed`, `clv` as NOPs:** the 2A03 has no decimal mode, so `cld`/`sed` only change the D bit, which you can see only after `php` or `brk`. Only `adc`, `sbc`, `bit`, `plp`, `rti`, `arr`, `isc` and `rra` set V, so `clv` is free if nothing reads V.
-- **Delays:** the wiki's clockslide (variable-length delays) uses these NOPs to burn cycles without touching flags.
+- **Delays:** a clockslide (a variable-length delay, `cycle-counting.md`) can use `$80` and `$04` in place of `cmp` so the flags survive. Measured there: the same cycles as the `cmp` version.
 
 ## Testing (skill)
 
