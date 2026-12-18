@@ -29,7 +29,7 @@ Source: https://www.nesdev.org/wiki/6502_assembly_optimisations, read from the w
 | EOR blend for bitfields                            | operations                                     | —                                  |
 | Identity table instead of a temp                   | 2 cycles                                       | 256 bytes of ROM                   |
 | Table for `<< 4`                                   | 4 cycles                                       | 16 bytes, X                        |
-| Stack instead of a temp                            | 2 bytes (zp temp)                                        | 1 cycle                             |
+| Stack instead of a temp                            | 2 bytes (zp temp)                              | 1 cycle                            |
 | Inline argument lists after `jsr`                  | bytes, if used often                           | cycles                             |
 | Branch on a known flag instead of `jmp`            | 1 byte                                         | —                                  |
 | BIT trick: multiple entry points                   | bytes                                          | **(skill)** PPU register hazard    |
@@ -68,6 +68,8 @@ ca65's `.lobytes`/`.hibytes` build both tables from one list.
 ### RTS trick for jump tables
 
 Push the target and `rts` to it instead of `jmp (ptr)`. Each table entry must be **target − 1**, because `rts` adds 1.
+
+All the jump-table variants, with measured costs, are in `jump-tables.md`.
 
 ```
     ldx state
@@ -254,6 +256,8 @@ Put the target routine's address and its arguments right after the `jsr`, and ha
 ```
 
 ### BIT trick: several entry points
+
+To skip bytes without changing any flag, use the unofficial SKB/IGN NOPs. They're covered in `unofficial-opcodes.md`, along with when a skip is safe.
 
 `.byte $2C` (opcode of `bit abs`) swallows the next 2 bytes as its operand, so a 2-byte instruction becomes a harmless read. That gives one routine several entry points with different preset arguments:
 

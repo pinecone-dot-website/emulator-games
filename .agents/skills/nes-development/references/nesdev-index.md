@@ -10,7 +10,7 @@ Before_the_basics · Programming_Basics · Installing_CC65 · Commissioning (for
 
 ## General reference
 
-Registers · PPU_power_up_state#Best_practice · CHR_ROM_vs._CHR_RAM (summarized in `chr-rom-vs-ram.md`) · Emulation_Libraries · Catch-up · Category:Flash_Cartridge (PowerPak, Everdrive_N8, Everdrive_N8_Pro) · Music · Category:Expansion_audio · Tools
+Registers · PPU_power_up_state#Best_practice · CHR_ROM_vs.\_CHR_RAM (summarized in `chr-rom-vs-ram.md`) · Emulation_Libraries · Catch-up · Category:Flash_Cartridge (PowerPak, Everdrive_N8, Everdrive_N8_Pro) · Music · Category:Expansion_audio · Tools
 
 ## Tutorials
 
@@ -18,7 +18,7 @@ Registers · PPU_power_up_state#Best_practice · CHR_ROM_vs._CHR_RAM (summarized
 - Frame structure: The_frame_and_NMIs (Disch) · NMI_thread · NMI · Interrupt_forwarding
 - Scrolling and raster: PPU_scrolling (infinite maps, status-bar splits, parallax) · Palette_change_mid_frame · http://story.monoroch.net/nes_raster.html (Bregalad's raster effects)
 - Mappers: Programming_mappers → Programming_NROM · Programming_UNROM · Programming_the_FDS · Programming_MMC1 · Programming_MMC3
-- Compression: Compression · Fixed_Bit_Length_Encoding
+- Compression: Compression · [Fixed_Bit_Length_Encoding](fixed-bit-length-encoding.md)
 - 6502 techniques: 6502_assembly_optimisations · Cycle_counting · RTS_Trick · Jump_Table · Scanning_Tables · Scanning_Large_Tables · Synthetic_Instructions · Programming_with_unofficial_opcodes · Pointer_table · Multibyte_constant
 - Graphics: Don%27t_hardcode_OAM_addresses · Sprite_cel_streaming · Drawing_terrain
 - Sound: Nerdy_Nights_sound

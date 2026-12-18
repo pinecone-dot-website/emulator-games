@@ -17,6 +17,10 @@ os.makedirs(out, exist_ok=True)
 FOV = 60.0                     # degrees across the 64 rays
 WALL = 44                      # half-height (2 px units) of a wall one cell away
 RAYS = 64
+POST_BASE = 2 * 33             # normal ray codes: height 0..32 times two plus colour
+POST_MIN = 16                  # only mark nearby corners
+POST_HEIGHTS = range(POST_MIN, 33)
+NCODES = POST_BASE + len(POST_HEIGHTS)
 FOCAL = 128 / math.tan(math.radians(FOV / 2))
 
 lines = ['.segment "RODATA"']
@@ -212,7 +216,7 @@ for n, L in enumerate(LEVELS):
     blk += [wlo(px), whi(px), wlo(py), whi(py), 768 & 255, 768 >> 8]   # facing north
     nsec = L["nsec"]
     blk += [nsec, nsec // 4 + 1, nsec - nsec // 4, len(T), int(L.get("flat", False)), int(L.get("music", False)),
-            int(L["sky"] == "stars"), 66 if L.get("low") else 0,
+            int(L["sky"] == "stars"), NCODES if L.get("low") else 0,
             ]
     lines.append(f"lv{n}:")
     emit(f"lv{n}_data", blk)                 # (the two page bytes follow, then the palettes)
@@ -296,23 +300,15 @@ emit("col_off_lo", [o & 255 for o in offs])
 emit("col_off_hi", [(o >> 8) & 255 for o in offs])
 emit("col_cos", [min(255, round(math.cos(o * math.pi / 512) * 256)) for o in offs])
 
-# The view is drawn from four groups of tile rows, each with its own 256 tiles (MMC3 CHR banks
-# switch between them mid-frame): A = rows 0-3, B = rows 4-7, then B' = rows 8-11 and A' =
-# rows 12-15, which hold the same tiles drawn for the bottom half at the same numbers. So a top
-# row and its mirror below the horizon always get the same byte.
-#
 # A tile is two 4-px half-columns, one per ray. Each ray's half is in a "state" picked from its
 # wall half-height h (2 px units) and its colour (the barrier's red or white block), and that
 # state alone decides how its column looks, top to bottom:
 #   near (h >= MID_H): white or red, solid
 #   mid  (FOG_H <= h < MID_H): white blocks become a white/red checker, red stays red
 #   far  (h < FOG_H): fog, a checkerboard of red and the sky (or road)
-# Only near walls reach rows 0-3, only near and mid walls rows 4-5, so each group needs few states:
-#   rows 0-3 (A, tiles 129+9a+b, row 3 1+9a+b)  E, then n = 1..4 units x white/red  (9 states)
-#   rows 4-5 (B, tiles 1+10a+b)   E, red n=1..4, checker n=1..4, white full  (10 states)
-#   rows 6-7 (B, tiles 128+8a+b)  fog n=0..4, red, checker, white (all full) (8 states)
-# For each ray code (h*2 + colour) and row, ls = base + mult*state and rs = state: the tile is
-# ls[left ray] + rs[right ray].
+# ray_state indexes the ordinary half-columns of A_ST, B0_ST and B1_ST below.
+# Its rows 0..7 run from the road at the bottom of the view up to the horizon.
+# finish_ray can replace a near ray's colour with a striped end post.
 FOG_H = 8
 MID_H = 16
 
@@ -356,53 +352,112 @@ def top_states(h, side):
 
 
 W6_ST, W7_ST = [("E",)], [("E",)]
-for code in range(66):
+for code in range(POST_BASE):
     s6, s7 = top_states(code >> 1, code & 1)
     for st, lst in ((s6, W6_ST), (s7, W7_ST)):
         if st not in lst:
             lst.append(st)
-W6_BASE, W7_BASE = 128, 1
-const("W6_EMPTY", W6_BASE)                  # (no wall in either half: a flat-topped track's)
-const("W7_EMPTY", W7_BASE)
-assert W6_BASE + len(W6_ST) ** 2 <= 256 and W7_BASE + len(W7_ST) ** 2 <= 128, (len(W6_ST), len(W7_ST))
 
-ROW_BASE = [(129, 9)] * 3 + [(1, 9)] + [(1, 10)] * 2 + [(128, 8)] * 2
+# Half-column states: ("E",) empty, ("W", n, look) n units of wall, look L white, S red,
+# C checker; ("F", n) fog. Everything that isn't wall is colour 1: the palette of the row
+# makes it sky above the horizon and road below.
+A_ST = [("E",)] + [("W", n, lk) for n in range(1, 5) for lk in "LS"]
+B0_ST = [("E",)] + [("W", n, "S") for n in range(1, 5)] + [("W", n, "C") for n in range(1, 5)] + [("W", 4, "L")]
+B1_ST = [("F", n) for n in range(5)] + [("W", 4, "S"), ("W", 4, "C"), ("W", 4, "L")]
+
+# A 2 KB bank fits at most 11 x 11 paired states. Posts add just a full and a
+# half tile in the outer rows, and only a full tile in the rows by the horizon.
+for states in (W6_ST, A_ST):
+    states.extend([("P", 2), ("P", 4)])
+for states in (W7_ST, B0_ST, B1_ST):
+    states.append(("P", 4))
+
+W6_BASE, W7_BASE = 128, 1
+const("W6_EMPTY", W6_BASE)
+const("W7_EMPTY", W7_BASE)
+const("POST_BASE", POST_BASE)
+const("POST_MIN", POST_MIN)
 NROWS = 10
-ls, rs = [], []
-for code in range(66):
-    h, side = code >> 1, code & 1
-    for r in range(8):
-        s = ray_state(h, side, r)
-        base, mult = ROW_BASE[r]
-        ls.append(base + mult * s)
-        rs.append(s)
-    s6, s7 = top_states(h, side)
-    ls += [W6_BASE + len(W6_ST) * W6_ST.index(s6), W7_BASE + len(W7_ST) * W7_ST.index(s7)]
-    rs += [W6_ST.index(s6), W7_ST.index(s7)]
+ROW_BANKS = ([(129, A_ST)] * 3 + [(1, A_ST)] + [(1, B0_ST)] * 2 +
+             [(128, B1_ST)] * 2 + [(W6_BASE, W6_ST), (W7_BASE, W7_ST)])
+assert all(base % 128 + len(states)**2 <= 128 for base, states in ROW_BANKS)
+
+
+def post_state(n):
+    # Round the end outwards to a four-pixel step.
+    if n <= 0:
+        return ("E",)
+    return ("P", 2 if n <= 2 else 4)
+
+
+def column(code):
+    if code < POST_BASE:
+        h, side = code >> 1, code & 1
+        return [states[ray_state(h, side, r)] for r, (_, states) in enumerate(ROW_BANKS[:8])] + top_states(h, side)
+    h = POST_HEIGHTS[code - POST_BASE]
+    rise = int(h * TOPK + 0.5)
+    return [post_state(h - (7 - r) * 4) for r in range(8)] + [post_state(rise - 4), post_state(rise)]
+
+
 # Low walls (a track's low=True): their tops below the horizon by a quarter as much as
 # their bottoms are, near enough: 2 px more for every 4 units of height from FOG_H (so the
 # tops step 2 px at a time, like the bottoms), down to 8 px, the whole of view row 8 (the
 # fog's far walls keep their tops at the horizon). Only row 8 changes: its tiles get a bank of
 # their own (B8L, 11 x 11), in R1 from line 103 (rows 6-7 are sky on such a track, its tile
 # 128 blank), and the switch to row 9's B'1 moves from line 119 to 127 (split_lt). The tables
-# get a second set, ray codes 66-131 (lv_codeoff).
+# get a second set, indexed by lv_codeoff. Skip the two unused sky rows to save PRG.
 def low_cut(h):
     return 0 if h < FOG_H else min(4, (h - FOG_H) // 4 + 1)
 
 
-lsL, rsL = [], []
-for code in range(66):
-    h, side = code >> 1, code & 1
-    for r in range(NROWS):
-        lsL.append(ls[code * NROWS + r])
-        rsL.append(rs[code * NROWS + r])
-emit("ls_tbl", ls)
-emit("rs_tbl", rs)
-lines.append("ls_lo:\n    .lobytes " + ",".join([f"ls_tbl+{c * NROWS}" for c in range(66)] + [f"lsL_tbl+{c * NROWS}" for c in range(66)]))
-lines.append("ls_hi:\n    .hibytes " + ",".join([f"ls_tbl+{c * NROWS}" for c in range(66)] + [f"lsL_tbl+{c * NROWS}" for c in range(66)]))
-lines.append("rs_lo:\n    .lobytes " + ",".join([f"rs_tbl+{c * NROWS}" for c in range(66)] + [f"rsL_tbl+{c * NROWS}" for c in range(66)]))
-lines.append("rs_hi:\n    .hibytes " + ",".join([f"rs_tbl+{c * NROWS}" for c in range(66)] + [f"rsL_tbl+{c * NROWS}" for c in range(66)]))
+def low_row8(h, side):
+    """-> low walls' view row 8 state: the fog's as ever, a wall cut, or nothing"""
+    cut = low_cut(h)
+    if cut == 0:
+        return B1_ST[ray_state(h, side, 7)]
+    if cut == 4:
+        return ("F", 0)                     # (nothing: road colour down to row 9)
+    return ("W", 4, "S" if side else "L" if h >= MID_H else "C", cut)
 
+
+B8L_ST = [("F", n) for n in range(5)]      # low walls' row 8 (row 9, entry 6, keeps B'1's)
+for code in range(POST_BASE):
+    st = low_row8(code >> 1, code & 1)
+    if st not in B8L_ST:
+        B8L_ST.append(st)
+assert len(B8L_ST) ** 2 <= 128, len(B8L_ST)
+
+
+def emit_columns(side):
+    # Each half contributes to the tile index: base + left * bank width + right.
+    # Many codes (especially fog and rounded posts) share a column. Give them
+    # the same pointer instead of storing the bytes again.
+    data, offsets, ptrs = [], {}, []
+    for low in (False, True):
+        for code in range(NCODES):
+            rows = column(code)
+            banks = ROW_BANKS
+            if low:
+                # The full B8L bank already has a pale cap for a low post.
+                h, colour = (code >> 1, code & 1) if code < POST_BASE else (POST_HEIGHTS[code - POST_BASE], 0)
+                rows = rows[:7] + [low_row8(h, colour)]
+                banks = ROW_BANKS[:7] + [(128, B8L_ST)]
+            values = []
+            for (base, states), st in zip(banks, rows, strict=True):
+                i = states.index(st)
+                values.append(base + len(states) * i if side == "ls" else i)
+            key = tuple(values)
+            if key not in offsets:
+                offsets[key] = len(data)
+                data.extend(values)
+            ptrs.append(f"{side}_tbl+{offsets[key]}")
+    emit(f"{side}_tbl", data)
+    lines.append(f"{side}_lo:\n    .lobytes " + ",".join(ptrs))
+    lines.append(f"{side}_hi:\n    .hibytes " + ",".join(ptrs))
+
+
+emit_columns("ls")
+emit_columns("rs")
 emit("mul3", [3 * i for i in range(16)])
 const("RAYS", RAYS)
 const("FOCAL", round(FOCAL))
@@ -417,35 +472,6 @@ def tile(px):                       # px[y][x] in 0..3 -> 16 bytes
 
 BLACK = tile([[1] * 8 for _ in range(8)])   # colour 1: black in the HUD, sky or road in the view
 
-# Half-column states: ("E",) empty, ("W", n, look) n units of wall, look L white, S red,
-# C checker; ("F", n) fog. Everything that isn't wall is colour 1: the palette of the row
-# makes it sky above the horizon and road below.
-A_ST = [("E",)] + [("W", n, lk) for n in range(1, 5) for lk in "LS"]
-B0_ST = [("E",)] + [("W", n, "S") for n in range(1, 5)] + [("W", n, "C") for n in range(1, 5)] + [("W", 4, "L")]
-B1_ST = [("F", n) for n in range(5)] + [("W", 4, "S"), ("W", 4, "C"), ("W", 4, "L")]
-def low_row8(h, side):
-    """-> low walls' view row 8 state: the fog's as ever, a wall cut, or nothing"""
-    cut = low_cut(h)
-    if cut == 0:
-        return B1_ST[ray_state(h, side, 7)]
-    if cut == 4:
-        return ("F", 0)                     # (nothing: road colour down to row 9)
-    return ("W", 4, "S" if side else "L" if h >= MID_H else "C", cut)
-
-
-B8L_ST = [("F", n) for n in range(5)]      # low walls' row 8 (row 9, entry 6, keeps B'1's)
-for code in range(66):
-    st = low_row8(code >> 1, code & 1)
-    if st not in B8L_ST:
-        B8L_ST.append(st)
-assert len(B8L_ST) ** 2 <= 128, len(B8L_ST)
-for code in range(66):
-    s_ = B8L_ST.index(low_row8(code >> 1, code & 1))
-    lsL[code * NROWS + 7] = 128 + len(B8L_ST) * s_
-    rsL[code * NROWS + 7] = s_
-emit("lsL_tbl", lsL)
-emit("rsL_tbl", rsL)
-
 
 def wall_tile(sl, sr, bottom):
     px = []
@@ -459,6 +485,9 @@ def wall_tile(sl, sr, bottom):
             wall = 2 * cut <= y < 2 * n if bottom else y >= 8 - 2 * n
             if not wall:
                 row.append(1)
+            elif st[0] == "P":
+                stripe = 2 if y < 4 else 3
+                row.append(0 if x % 4 in (0, 3) else stripe)
             elif st[0] == "F":
                 row.append(3 if on else 1)
             else:
@@ -476,8 +505,8 @@ def bank(entries):
     return b
 
 
-def group(states, mult, base, bottom):
-    return {base + mult * a + b: wall_tile(states[a], states[b], bottom)
+def group(states, base, bottom):
+    return {base + len(states) * a + b: wall_tile(states[a], states[b], bottom)
             for a in range(len(states)) for b in range(len(states))}
 
 
@@ -823,14 +852,14 @@ if os.environ.get("PREVIEW"):              # the dashboard's poses, for looking 
 # CHR ROM, in 2 KB banks (128 tiles; the MMC3 numbers them in 1 KB units, so bank k is 2k).
 # The background always reads pattern table 0: tiles 0-127 from register R0, 128-255 from R1.
 def a0(bottom):
-    d = {0: BLACK, **group(A_ST, 9, 1, bottom)}
+    d = {0: BLACK, **group(A_ST, 1, bottom)}
     if not bottom:
         d.update({MM_BASE + i: tl for i, tl in enumerate(mm_tiles)})
     return bank(d)
 
 
 def a1(bottom):
-    d = {0: BLACK, **group(A_ST, 9, 1, bottom)}
+    d = {0: BLACK, **group(A_ST, 1, bottom)}
     if not bottom:
         d.update(font_A1)
     return bank(d)
@@ -940,15 +969,15 @@ def top_bank(lo):
 banks = [
     top_bank(True),                                        # 0  T0 (BK_A0): HUD, minimap, sky
     top_bank(False),                                       # 1  T1 (BK_A1): the font, sky
-    bank(group(W7_ST, len(W7_ST), W7_BASE, False)),       # 2  W0 (BK_B0): view row 7's walls
-    bank({i - 128: t for i, t in group(W6_ST, len(W6_ST), W6_BASE, False).items()}),  # 3  W1: row 6
-    bank({0: BLACK, **group(B0_ST, 10, 1, True)}),         # 4  B'0: rows 10-11
-    bank(group(B1_ST, 8, 0, True)),                        # 5  B'1: rows 8-9
+    bank(group(W7_ST, W7_BASE, False)),                    # 2  W0 (BK_B0): view row 7's walls
+    bank(group(W6_ST, 0, False)),                          # 3  W1: row 6
+    bank({0: BLACK, **group(B0_ST, 1, True)}),             # 4  B'0: rows 10-11
+    bank(group(B1_ST, 0, True)),                            # 5  B'1: rows 8-9
     a0(True),                                              # 6  A'0: row 12, and black below
     a1(True),                                              # 7  A'1: rows 13-15
 ]
 B8L_BANK = len(banks)                                      # 8: B8L, row 8 of low walls
-banks += [bank(group(B8L_ST, len(B8L_ST), 0, True))]
+banks += [bank(group(B8L_ST, 0, True))]
 SPR_BANK = len(banks)                                      # 9: the HUD chunk (and 1 KB spare)
 banks += [hud.tiles() + [BLANK8] * 64]
 DASH_BANK = len(banks)                                     # 10: dash R0; 11-13: R1, a pose each

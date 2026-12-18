@@ -74,6 +74,7 @@ Misc:
 - `rand8()`, `rand16()`, `set_rand(seed)`.
 - `delay(frames)`.
 - `memcpy` and `memfill`: neslib's own, faster than libc.
+- For cc65's own library (`rand`, `mul40`, `decompress_lz4`, `nes.h`, ...) and what each call costs in ROM and cycles, see `cc65-library.md`.
 - `NTADR_A..D(x, y)`, `MSB(x)`, `LSB(x)`.
 
 Audio (FamiTone2 build): `music_play(n)`, `music_stop()`, `music_pause(0|1)`, `sfx_play(sfx, channel)`. The starter kit's build swaps in a FamiTracker driver with the same names.

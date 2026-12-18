@@ -85,9 +85,9 @@ RB_PUSH    = 2
 OP_SPIN    = 90            ; an opponent on an oil slick: ticks spinning at a crawl
 NUM_OBJ    = NUM_OP + NOIL ; things on the road to draw: the karts, then the oil slicks
 OIL_R      = $50           ; on a slick within this (1/256 cell, each axis) of its middle
-SPIN_LEN   = 158           ; a spin-out: ticks without control
-SPIN_FREE  = 30            ;   (the last of them sliding, not turning)
-SPIN_RATE  = 16            ; angle units a tick: (158 - 30) x 16 = 2048, two whole turns
+SPIN_LEN   = 128           ; just over two seconds without control
+SPIN_RATE  = 2048 / SPIN_LEN  ; two whole turns
+SLIDE_MIN  = 6             ; oil drag stops here (slower entries keep their speed)
 REV_MAX    = 9             ; top speed in reverse
 
 .segment "HEADER"
@@ -243,7 +243,7 @@ oam: .res 256
 .segment "BSS"
 lv:      .res LV_SIZE      ; the level's data, copied in from ROM (names: tools/gfx.py)
 buf:     .res NROWS * 32   ; the view's rows 6-15 (0-5 are sky), 32 tiles each
-rcode:   .res RAYS         ; per ray: height*2 + colour
+rcode:   .res RAYS         ; per ray: height*2 + colour, or a post code
 rh:      .res RAYS         ; per ray: wall half-height (hides karts behind walls)
 pal_buf: .res 32           ; written to the PPU every NMI
 msg_buf: .res MSG_LEN      ; written to the PPU every NMI
@@ -1213,8 +1213,6 @@ count_done:
 :   lda spin_t             ; spinning out (an oil slick): no control
     beq control
     dec spin_t
-    cmp #SPIN_FREE + 1     ; turning, then just sliding
-    bcc spin_slide
     lda pa_lo
     clc
     adc #SPIN_RATE
@@ -1230,16 +1228,18 @@ count_done:
     clc
     adc #1
     sta steer
-spin_slide:
-    lda nmi_count          ; losing speed (toward 0) every other tick
-    and #1
+    lda spin_t             ; ease off every fourth physics tick, even on batched frames
+    and #3
     bne spin_move
     lda speed
-    beq spin_move
     bmi spin_up
+    cmp #SLIDE_MIN + 1
+    bcc spin_move
     dec speed
     jmp spin_move
 spin_up:
+    cmp #256 - SLIDE_MIN
+    bcs spin_move
     inc speed
 spin_move:
     jmp move
@@ -1451,8 +1451,7 @@ done:
 .endproc
 
 ; Onto an oil slick (moving, and not on one last tick): a spin-out. The kart turns twice
-; around while sliding on the way it was going, then slides a little more; control comes back
-; after SPIN_LEN ticks, facing the way it was.
+; around while sliding along its entry heading. Control returns facing the way it was.
 .proc oil_check
     lda race_state
     beq done
@@ -1501,7 +1500,9 @@ next:
     sta $400F
     lda #<msg_spin
     ldx #>msg_spin
-    jsr show_message
+    jsr set_message
+    lda #SPIN_LEN
+    sta msg_timer
     lda #<sfx_spin
     ldx #>sfx_spin
     jmp play_sfx
@@ -2845,12 +2846,33 @@ pass2:
     adc #0
     HEIGHT
     ldy ray
-    sta t0
-    lsr a
-    sta rh,y
-    lda t0
     ora side
     sta rcode,y
+    lsr a
+    sta rh,y
+
+    ; Mark the near edge of a depth jump as soon as both rays are known. Only
+    ; change the tile code. The next comparison and kart occlusion use true rh.
+    GAP = 6                ; 12 px at the road, beyond a normal slope
+    cpy #1                 ; skip the first ray, otherwise carry is set for SBC
+    bcc next
+    sbc rh-1,y
+    cmp #GAP
+    bcc next
+    cmp #257 - GAP         ; skip differences -5..-1 too
+    bcs next
+    cmp #128
+    bcc :+
+    dey                    ; negative difference: the previous ray is closer
+:   lda rh,y
+    cmp #POST_MIN
+    bcc restore
+    clc
+    adc #POST_BASE - POST_MIN
+    sta rcode,y
+restore:
+    ldy ray
+next:
     iny
     sty ray
     cpy #RAYS
@@ -2859,10 +2881,7 @@ pass2:
 :   rts
 .endproc
 
-; Rays -> 512 tile numbers. Tile column c shows rays 2c (left half) and 2c+1 (right half).
-; The background switches pattern table at the horizon, and both tables number their tiles
-; the same way (table 1's are flipped), so each top row and its mirror below the horizon get
-; the same byte. Per row (0 = top of the view, 7 = next to the horizon):
+; Rays -> 320 tile numbers. Tile column c shows rays 2c (left half) and 2c+1 (right half).
 ; The tables (tools/gfx.py) give each ray code a value per row such that left + right is the
 ; tile: which tiles depends on the row group, whose CHR banks the IRQs switch in.
 .proc build_view
@@ -2873,7 +2892,7 @@ col:
     tay
     sty t0
     lda rcode,y
-    clc                    ; (low walls: the second set of tables, codes 66-131)
+    clc                    ; low walls use the second set of tables
     adc lv_codeoff
     tay
     lda ls_lo,y

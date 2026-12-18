@@ -21,16 +21,16 @@ Also ask which machine they target if it matters: a plain II/II+ has no lowercas
 
 ## Reference files (load on demand)
 
-| File                             | Read it when                                                                                                      |
-| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `references/toolchain-macos.md`  | Installing or running anything: cc65, the headless runner, AppleCommander, MAME and other emulators, art tools    |
-| `references/hardware.md`         | Models and CPUs, memory map, zero page, the soft-switch table, keyboard, buttons, paddles, language card, aux RAM |
-| `references/graphics.md`         | Text, lo-res or hi-res layout and colors; row address tables; drawing and erasing sprites; page flipping; DHGR    |
-| `references/frame-and-timing.md` | Pacing the game loop, vertical blank per model, cycle counting, speaker sound, the Mockingboard                   |
-| `references/c-and-cc65.md`       | Writing C: targets, configs, conio, TGI graphics, joystick driver, start address and HGR memory, mixing in asm    |
-| `references/disks-and-dos.md`    | Getting a program onto a disk image: DOS 3.3 vs ProDOS, file types, AppleSingle, AppleCommander commands, booting |
-| `references/debugging.md`        | Black or garbage screen, a hang, a crash back to the monitor; the headless runner; the MAME debugger              |
-| `references/sources.md`          | Finding the right manual, book or web page for anything not covered here                                          |
+| File                             | Read it when                                                                                                                                                                            |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `references/toolchain-macos.md`  | Installing or running anything: cc65, the headless runner, AppleCommander, MAME and other emulators, art tools                                                                          |
+| `references/hardware.md`         | Models and CPUs, memory map, zero page, the soft-switch table, keyboard, buttons, paddles, language card, aux RAM                                                                       |
+| `references/graphics.md`         | Text, lo-res or hi-res layout and colors; row address tables; drawing and erasing sprites; page flipping; DHGR                                                                          |
+| `references/frame-and-timing.md` | Pacing the game loop, vertical blank per model, cycle counting, speaker sound, the Mockingboard                                                                                         |
+| `references/c-and-cc65.md`       | Writing C: targets, configs, conio, TGI graphics, joystick driver, start address and HGR memory, Apple library calls (`get_ostype`, aux RAM via `em.h`; what 2.19 lacks), mixing in asm |
+| `references/disks-and-dos.md`    | Getting a program onto a disk image: DOS 3.3 vs ProDOS, file types, AppleSingle, AppleCommander commands, booting                                                                       |
+| `references/debugging.md`        | Black or garbage screen, a hang, a crash back to the monitor; the headless runner; the MAME debugger                                                                                    |
+| `references/sources.md`          | Finding the right manual, book or web page for anything not covered here                                                                                                                |
 
 ## The rules that cause most bugs
 
@@ -56,4 +56,4 @@ Also ask which machine they target if it matters: a plain II/II+ has no lowercas
 
 ## Relation to this repo
 
-This repo (`emulator-games`) keeps one folder per platform: `nes/`, `appleii/`, `genesis/`. Put new Apple II projects in `appleii/<project-name>/` unless the user says otherwise, starting from a copy of `templates/hgr-asm/`. When copying, pass `SKILL=` to `make test` (or edit the Makefile) so it still finds `scripts/headless-run.py`. Sibling skills: `.agents/skills/nes-development` (same 6502, same cc65; its 6502 and C-performance advice applies here) and `.agents/skills/genesis-development`. For copy, splash screens and docs in the spirit of the platform, the user has a `beaglebros` skill.
+This repo (`emulator-games`) keeps one folder per platform: `nes/`, `appleii/`, `genesis/`. Put new Apple II projects in `appleii/<project-name>/` unless the user says otherwise, starting from a copy of `templates/hgr-asm/`. When copying, pass `SKILL=` to `make test` (or edit the Makefile) so it still finds `scripts/headless-run.py`. Sibling skills: `.agents/skills/nes-development` (same 6502, same cc65; its 6502 and C-performance advice applies here) and `.agents/skills/genesis-development`. For opcode tables (6502, and the enhanced IIe/IIc 65C02, with what differs on the IIgs's 65816), see `.agents/skills/65xx-docs`. For copy, splash screens and docs in the spirit of the platform, the user has a `beaglebros` skill.

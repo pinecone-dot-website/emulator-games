@@ -49,5 +49,6 @@ the limits, not the waveform.
 
 - `.agents/skills/nes-development/references/look-and-sound.md`: the NES (color per 16×16 block).
 - `.agents/skills/zx-spectrum`: the Spectrum (2 colours per 8×8 cell).
+- `.agents/skills/65xx-docs`: 6507 opcode tables (the same instruction set as the 6502), if 6507 code is ever written.
 - Colour granularity ladder: **2600 = per scanline → NES = per 16×16 block → Spectrum =
   per 8×8 cell, two colours only.**

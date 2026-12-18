@@ -1,0 +1,35 @@
+
+local f, rf, menu_t, seen, picked = 0, nil, 0, false, false
+local function wr(a, v) emu.write(a, v, emu.memType.nesMemory) end
+local function rd(a) return emu.read(a, emu.memType.nesMemory) end
+local function shot(tag)
+  local png = emu.takeScreenshot()
+  print("PNG " .. tag .. " " .. (png:gsub(".", function(c) return string.format("%02x", c:byte()) end)))
+end
+emu.addEventCallback(function()
+  if rd(130) ~= 0 then
+    menu_t = menu_t + 1
+    local inp = {start = (menu_t % 40) >= 30 and (menu_t % 40) < 34}
+    -- (on the track select, move to the track first: menu 2 is that screen)
+    if rd(130) == 2 and rd(134) ~= 0 then
+      inp = {right = (menu_t % 20) < 4}
+    end
+    emu.setInput(inp, 0)
+  end
+end, emu.eventType.inputPolled)
+emu.addEventCallback(function()
+  f = f + 1
+  if rd(130) ~= 0 then seen = true end
+  if seen and rd(130) == 0 and not rf then rf = f end
+  if not rf then return end
+  local r = f - rf
+  local spots={{384,3148,768},{665,1740,808},{1228,588,12},{1689,1971,193},{2227,2560,836},{2560,1280,710}}
+
+  if r < 530 then return end
+  local i = (r-530)//18+1
+  local p = spots[i]
+  if not p then emu.stop(0) return end
+  wr(53,p[1]//256); wr(52,p[1]%256); wr(55,p[2]//256); wr(54,p[2]%256)
+  wr(57,p[3]//256); wr(56,p[3]%256)
+  if (r-530)%18==16 then shot(i) end
+end, emu.eventType.endFrame)

@@ -4,9 +4,8 @@
   python3 tools/oiltest.py ROM LABELS TABLES_INC OUTDIR
 
 After GO, the player is put on the track three cells before the first slick, facing it,
-holding the gas. Checks: the spin-out starts on the slick, the heading turns two whole turns
-and ends where it started, the controls do nothing meanwhile (Left is held throughout), and
-the kart drives again after. Screenshots: the slick ahead, mid-spin, after.
+holding the gas. Brake and steer left during the first turn, then hold gas and steer right
+through recovery. Check travel, speed and heading on every physics tick, then test braking.
 """
 import os
 import re
@@ -23,7 +22,6 @@ for line in open(labels):
     if m:
         L[m.group(2)] = int(m.group(1), 16)
 src = open(tables).read()
-SPIN_LEN = int(re.search(r"^SPIN_LEN\s*=\s*(\d+)", open(os.path.join(os.path.dirname(__file__), "..", "src", "main.s")).read(), re.M).group(1))
 
 
 def table(name):
@@ -59,12 +57,29 @@ emu.addEventCallback(function()
     return
   end
   local inp = {{a = true}}
-  -- Left is ignored while spinning (let go well before the end: a drawn frame runs several
-  -- ticks off one read of the pad, and any after the spin would steer)
-  if log.spin and not log.back and rd({L["spin_t"]}) > 24 then inp.left = true end
+  if log.spin then
+    if rd({L["spin_t"]}) > 64 then
+      inp = {{left = true, b = true}}
+    elseif not log.back or f < log.back + 12 then
+      inp = {{right = true, a = true}}
+    else
+      inp = {{b = true}}
+    end
+  end
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)
-local turned, last = 0, nil
+
+-- Sample between physics ticks. A video frame can span several ticks or split a 16-bit store.
+emu.addMemoryCallback(function()
+  local spin = rd({L["spin_t"]})
+  if spin > 0 and not log.spin then log.spin = f end
+  if log.spin and not log.back then
+    local x = rd({L["px_hi"]}) * 256 + rd({L["px_lo"]})
+    local y = rd({L["py_hi"]}) * 256 + rd({L["py_lo"]})
+    print("TICK", f, spin, x, y, pa(), rd({L["speed"]}))
+    if spin == 0 then log.back = f end
+  end
+end, emu.callbackType.exec, {L["drive"]}, {L["drive"]})
 emu.addEventCallback(function()
   if emu.read({L["menu"]}, emu.memType.nesMemory) ~= 0 then return end   -- (from the race)
   f = f + 1
@@ -75,25 +90,14 @@ emu.addEventCallback(function()
     wr({L["k_sec"] + NUM_OP}, {sec})
   end
   if f == 259 then shot("1-ahead") end   -- (a drawn frame or two after the move)
-  local spin = rd({L["spin_t"]})
-  if spin > 0 and not log.spin then
-    log.spin = f; log.pa0 = 256; last = 256   -- the heading it was put at (no steering since)
-    print(string.format("SPIN %d at %d.%03d,%d.%03d speed %d", f, rd({L["px_hi"]}), rd({L["px_lo"]}), rd({L["py_hi"]}), rd({L["py_lo"]}), rd({L["speed"]})))
-  end
-  if log.spin and not log.back then
-    -- signed: the heading's two bytes can be read between the game's stores of them (a
-    -- frame sees it 256 back, the next 256 on), so a change is taken the short way round
-    local d = (pa() - last) % 1024; if d > 512 then d = d - 1024 end
-    turned = turned + d; last = pa()
-    if f == log.spin + 40 then shot("2-spinning") end
-    if spin == 0 then
-      log.back = f
-      print(string.format("BACK %d after %d frames: turned %d, heading %d -> %d", f, f - log.spin, turned, log.pa0, pa()))
-    end
-  end
-  if log.back and f == log.back + 60 then
-    print(string.format("AFTER speed %d", rd({L["speed"]})))
+  if log.spin and f == log.spin + 40 then shot("2-spinning") end
+  if log.back and f == log.back + 12 then
+    print("GAS", pa(), rd({L["speed"]}))
     shot("3-after")
+  end
+  if log.back and f == log.back + 18 then
+    local speed = rd({L["speed"]})
+    print("BRAKE", speed < 128 and speed or speed - 256)
     emu.stop(0)
   end
   if f > 900 then print("TIMEOUT"); emu.stop(1) end
@@ -102,20 +106,38 @@ end, emu.eventType.endFrame)
 with tempfile.NamedTemporaryFile("w", suffix=".lua", delete=False) as fh:
     fh.write(lua)
 out = subprocess.run([MESEN, "--testRunner", fh.name, os.path.abspath(rom)], capture_output=True, text=True).stdout
-seen = {}
+ticks = []
+gas = brake = None
 for line in out.splitlines():
     if line.startswith("PNG "):
         _, tag, hx = line.split(" ", 2)
         open(os.path.join(outdir, tag + ".png"), "wb").write(bytes.fromhex(hx))
         print(f"  shot {tag}.png")
-        continue
-    print(line)
-    seen[line.split()[0] if line else ""] = line
-ok = "SPIN" in seen and "BACK" in seen and "AFTER" in seen
-if ok:
-    b = seen["BACK"].split()
-    frames, turned, h0, h1 = int(b[3]), int(b[6].rstrip(",")), int(b[8]), int(b[10])
-    ok = turned == 2048 and h0 == h1 and frames >= SPIN_LEN - 2 and int(seen["AFTER"].split()[2]) > 0
-    # (frames: drawn-frame pacing runs a few ticks at once, so the count is in 60 Hz frames)
-print("PASS" if ok else "FAIL")
-sys.exit(0 if ok else 1)
+    elif line.startswith("TICK"):
+        ticks.append(tuple(map(int, line.split()[1:])))
+    elif line.startswith("GAS"):
+        heading, gas = map(int, line.split()[1:])
+    elif line.startswith("BRAKE"):
+        brake = int(line.split()[1])
+    else:
+        print(line)
+
+if not ticks or gas is None or brake is None:
+    sys.exit("FAIL: spin or recovery missing")
+start, duration, x0, y0, h0, v0 = ticks[0]
+end, remaining, x1, y1, h1, v1 = ticks[-1]
+print(f"Spin: {duration} ticks in {end - start} frames, slid {(y1 - y0) / 256:.2f} cells, speed {v0} -> {v1}")
+print(f"Recovery: heading {h1} -> {heading}, gas to {gas}, brake to {brake}")
+if abs(y0 - oy) >= 80 or x0 != ox or h0 != 256:
+    sys.exit("FAIL: spin did not start on the slick")
+if duration != 128 or len(ticks) != duration + 1 or remaining or abs(end - start - duration) > 4:
+    sys.exit("FAIL: expected about two seconds without control")
+for prev, cur in zip(ticks, ticks[1:]):
+    _, timer, x, y, h, speed = cur
+    if timer != prev[1] - 1 or (h - prev[4]) % 1024 != 16:
+        sys.exit(f"FAIL: interrupted spin at {cur}")
+    if x != x0 or y <= prev[3] or not 0 <= prev[5] - speed <= 1:
+        sys.exit(f"FAIL: interrupted slide from {prev} to {cur}")
+if h1 != h0 or heading <= h1 or gas <= v1 or brake >= gas:
+    sys.exit("FAIL: steering, gas or brake did not recover")
+print("PASS")
