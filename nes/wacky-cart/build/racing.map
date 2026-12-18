@@ -1,10 +1,10 @@
 Modules list:
 -------------
 main.o:
-    CODE              Offs=000000  Size=0027FF  Align=00001  Fill=0000
-    RODATA            Offs=000000  Size=00269C  Align=00001  Fill=0000
+    CODE              Offs=000000  Size=002959  Align=00001  Fill=0000
+    RODATA            Offs=000000  Size=002742  Align=00001  Fill=0000
     BSS               Offs=000000  Size=000363  Align=00001  Fill=0000
-    ZEROPAGE          Offs=000000  Size=0000D4  Align=00001  Fill=0000
+    ZEROPAGE          Offs=000000  Size=0000D8  Align=00001  Fill=0000
     HEADER            Offs=000000  Size=000010  Align=00001  Fill=0000
     TABLES            Offs=000000  Size=002300  Align=00001  Fill=0000
     OAM               Offs=000000  Size=000100  Align=00001  Fill=0000
@@ -20,13 +20,13 @@ Name                   Start     End    Size  Align
 ----------------------------------------------------
 CHARS                 000000  00FFFF  010000  00001
 HEADER                000000  00000F  000010  00001
-ZEROPAGE              000000  0000D3  0000D4  00001
+ZEROPAGE              000000  0000D7  0000D8  00001
 OAM                   000200  0002FF  000100  00001
 BSS                   000300  000662  000363  00001
 TABLES                008000  00A2FF  002300  00001
-CODE                  00A300  00CAFE  0027FF  00001
-IRQCODE               00CB00  00D061  000562  00001
-RODATA                00D062  00F6FD  00269C  00001
+CODE                  00A300  00CC58  002959  00001
+IRQCODE               00CD00  00D261  000562  00001
+RODATA                00D262  00F9A3  002742  00001
 STARTUP               00FFC0  00FFD8  000019  00001
 VECTORS               00FFFA  00FFFF  000006  00001
 

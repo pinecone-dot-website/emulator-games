@@ -30,6 +30,7 @@ shots: $(ROM)
 	  --labels=$(B)/$(NAME).labels --peek=px_hi,py_hi,pa_hi,speed,race_state,pos_d
 
 check: $(ROM)
+	python3 tools/navigation.py $(ROM) $(B)/$(NAME).labels
 	python3 tools/menutest.py $(ROM) $(B)/$(NAME).labels
 	python3 tools/checks.py $(ROM) $(B)/$(NAME).labels
 	CHECK_LEVEL=2 python3 tools/checks.py $(ROM) $(B)/$(NAME).labels

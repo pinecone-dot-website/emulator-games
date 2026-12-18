@@ -21,6 +21,7 @@ TRACK_SONG = 5
     sta mus_timer
     sta mus_timer+2
     lda #$80
+    sta bass_gate
     sta $4008
     lda #$30
     sta $4004
@@ -102,6 +103,7 @@ lead_out:
     bne bass
     lda vol_lead
     ora lead_duty
+    sta pulse_gate
     sta $4000
 
     ; the bass: cut 2 frames before each note so repeats are heard separately
@@ -112,6 +114,7 @@ bass:
     cmp #2
     bne done
     lda #$80
+    sta bass_gate
     sta $4008
 done:
     rts
@@ -121,6 +124,7 @@ bass_new:
     beq bass_rest
     tax
     lda #$FF
+    sta bass_gate
     sta $4008
     lda note_lo-1,x
     sta $400A
@@ -139,6 +143,7 @@ bass_new:
     rts
 bass_rest:
     lda #$80
+    sta bass_gate
     sta $4008
     rts
 .endproc

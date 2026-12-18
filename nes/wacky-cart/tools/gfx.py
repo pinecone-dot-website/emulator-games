@@ -575,7 +575,7 @@ def minimap(L):
 # 8, exactly the font's pixels. It has no "/", so that one's drawn here in its style.
 FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "fonts",
                          "nintendo-nes-font", "nintendo-nes-font.ttf")
-FONT_CHARS = "ACDEFGHIKLNOPRSTUWY!0123456789BMV?:.JZ"
+FONT_CHARS = "ACDEFGHIKLNOPRSTUWY!0123456789BMV?:.JZX"
 SLASH = [".....11.", "....11..", "....11..", "...11...", "..11....", "..11....", ".11.....", "........"]
 
 
@@ -632,12 +632,20 @@ MESSAGES = {
     "msg_fin2": "FINISH 2ND",
     "msg_fin3": "FINISH 3RD",
     "msg_fin4": "FINISH 4TH",
-    "msg_again": "START: AGAIN",
     "msg_spin": "SPIN OUT!",
 }
 for name, s in MESSAGES.items():
     emit(name, [glyph[c] for c in s.center(MSG_LEN)])
 const("MSG_LEN", MSG_LEN)
+# Each panel fits between the minimap and standings. One byte selects all four rows.
+panels = [("", "", "", ""),
+          ("PAUSED", " START  RESUME", " SELECT NEXT  ", " B      TRACKS"),
+          ("RESULTS", " START  RETRY ", " SELECT NEXT  ", " B      TRACKS")]
+assert all(len(row) <= MSG_LEN for panel in panels for row in panel)
+emit("panel_tiles", [glyph[c] for panel in panels for row in panel for c in row.center(MSG_LEN)])
+const("PAUSE_PANEL", 4 * MSG_LEN)
+const("FINISH_PANEL", 8 * MSG_LEN)
+const("PANEL_ADDR", "$2000 + 2*32 + 10")
 lines.append("msg_fin_lo:\n    .lobytes msg_fin1, msg_fin2, msg_fin3, msg_fin4")
 lines.append("msg_fin_hi:\n    .hibytes msg_fin1, msg_fin2, msg_fin3, msg_fin4")
 
@@ -1096,7 +1104,7 @@ CARD_COLS = [1, 9, 17, 25]
 CARD_ROW = 8
 s_screen = screen([(3, 7, "CHOOSE YOUR DRIVER")] +
                   [(CARD_ROW + 7, c + (6 - len(d[1])) // 2, d[1]) for c, d in zip(CARD_COLS, DRIVERS)] +
-                  [(24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
+                  [(24, 7, "LEFT RIGHT: PICK"), (25, 7, "A OR START: NEXT")],
                   [(CARD_ROW, c, 6, tl) for c, tl in zip(CARD_COLS, drv_tiles)])
 emit_screen("select_nt", s_screen + attrs([(CARD_ROW, CARD_ROW + 5, c, c + 5, CARD_PAL[i])
                                     for i, c in enumerate(CARD_COLS)]))
@@ -1148,7 +1156,8 @@ for n, L in enumerate(LEVELS):
     tcards.append((TCARD_ROW, TCARD_COL[n], TW, tl))
     L["tcard"] = (TCARD_COL[n] * 8, TW * 8, TH * 8)
 assert len(m2) <= 128, len(m2)
-tr_screen = screen([(3, 9, "CHOOSE A TRACK"), (24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
+tr_screen = screen([(3, 9, "CHOOSE A TRACK"), (24, 7, "LEFT RIGHT: PICK"), (25, 7, "A OR START: RACE"),
+                    (26, 7, "B: DRIVERS")],
                    tcards)
 emit_screen("track_nt", tr_screen + attrs([(TCARD_ROW, TCARD_ROW + MH * TP // 8 - 1, TCARD_COL[n], TCARD_COL[n] + c[2] - 1, 1 + n)
                                     for n, c in enumerate(tcards)]))
