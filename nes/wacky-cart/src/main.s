@@ -439,23 +439,11 @@ got:
     sta PPUADDR
     lda #$00
     sta PPUADDR
-    ldx #0
-:   lda nt_data,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+256,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+512,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+768,x
-    sta PPUDATA
-    inx
-    bne :-
+    lda #<nt_data
+    sta src
+    lda #>nt_data
+    sta src+1
+    jsr unpack_screen
 
     ; multiply pointer high bytes never change
     ldx #0
@@ -560,6 +548,38 @@ main_loop:
 ; Title and driver select. Static screens with their own banks; the race's NMI work, splits
 ; and upload all wait until the race.
 
+; Expand a static nametable to PPUDATA with rendering off. 1..127 literals,
+; $81..$FF repeat the next byte 1..127 times. Y walks across page boundaries.
+.proc unpack_screen
+    ldy #0
+block:
+    jsr read
+    tax
+    beq done
+    bmi run
+literal:
+    jsr read
+    sta PPUDATA
+    dex
+    bne literal
+    beq block
+run:
+    and #$7F
+    tax
+    jsr read
+:   sta PPUDATA
+    dex
+    bne :-
+    beq block
+read:
+    lda (src),y
+    iny
+    bne done
+    inc src+1
+done:
+    rts
+.endproc
+
 ; Load a menu screen (rendering off): src = its nametable and attributes (1024 bytes), A/X =
 ; its palette. Menu banks for the background, no sprites.
 .proc load_menu
@@ -583,15 +603,8 @@ main_loop:
     sta PPUADDR
     lda #$00
     sta PPUADDR
-    ldx #4
+    jsr unpack_screen
     ldy #0
-:   lda (src),y
-    sta PPUDATA
-    iny
-    bne :-
-    inc src+1
-    dex
-    bne :-
     lda #$FF
 :   sta oam,y
     iny

@@ -32,6 +32,34 @@ def emit(name, data, per=16):
         lines.append("    .byte " + ",".join(f"${b & 0xFF:02X}" for b in data[i:i + per]))
 
 
+def emit_screen(name, data):
+    """A nametable including attributes. High bit marks a run, zero ends the stream."""
+    assert len(data) == 1024
+    packed, literal = [], []
+
+    def flush():
+        if literal:
+            packed.extend([len(literal), *literal])
+            literal.clear()
+
+    i = 0
+    while i < len(data):
+        n = 1
+        while n < 127 and i+n < len(data) and data[i+n] == data[i]:
+            n += 1
+        if n >= 3:
+            flush()
+            packed.extend([128 + n, data[i]])
+            i += n
+        else:
+            literal.append(data[i])
+            i += 1
+            if len(literal) == 127:
+                flush()
+    flush()
+    emit(name, packed + [0])
+
+
 def const(name, v):
     lines.append(f"{name} = {v}")
 
@@ -1093,7 +1121,7 @@ def attrs(areas):
 # Title: the big name, a line, PRESS START (palette 1, which blinks), a kart (sprites)
 t_screen = screen([(10, 9, "TITLE TO COME"), (22, 10, "PRESS START")],
                   [(6, (32 - TITLE_COLS) // 2, TITLE_COLS, title_nt)])
-emit("title_nt", t_screen + attrs([(6, 7, 0, 31, 3), (22, 23, 8, 23, 1)]))
+emit_screen("title_nt", t_screen + attrs([(6, 7, 0, 31, 3), (22, 23, 8, 23, 1)]))
 # its kart: the front view at the biggest size, in blue, in the middle
 front = kart_lists[(0 * NVIEWS + 4) * len(KART_W) + len(KART_W) - 1]   # Dusty, front, biggest
 rows5 = kart_rows[-1]
@@ -1114,7 +1142,7 @@ s_screen = screen([(3, 7, "CHOOSE YOUR DRIVER")] +
                   [(CARD_ROW + 7, c + (6 - len(d[1])) // 2, d[1]) for c, d in zip(CARD_COLS, DRIVERS)] +
                   [(24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
                   [(CARD_ROW, c, 6, tl) for c, tl in zip(CARD_COLS, drv_tiles)])
-emit("select_nt", s_screen + attrs([(CARD_ROW, CARD_ROW + 5, c, c + 5, CARD_PAL[i])
+emit_screen("select_nt", s_screen + attrs([(CARD_ROW, CARD_ROW + 5, c, c + 5, CARD_PAL[i])
                                     for i, c in enumerate(CARD_COLS)]))
 emit("drv_ready", [1 if d[4] else 0 for d in DRIVERS])
 emit("card_x", [c * 8 for c in CARD_COLS])
@@ -1166,7 +1194,7 @@ for n, L in enumerate(LEVELS):
 assert len(m2) <= 128, len(m2)
 tr_screen = screen([(3, 9, "CHOOSE A TRACK"), (24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
                    tcards)
-emit("track_nt", tr_screen + attrs([(TCARD_ROW, TCARD_ROW + MH * TP // 8 - 1, TCARD_COL[n], TCARD_COL[n] + c[2] - 1, 1 + n)
+emit_screen("track_nt", tr_screen + attrs([(TCARD_ROW, TCARD_ROW + MH * TP // 8 - 1, TCARD_COL[n], TCARD_COL[n] + c[2] - 1, 1 + n)
                                     for n, c in enumerate(tcards)]))
 emit("tcard_x", [L["tcard"][0] for L in LEVELS])         # each card's left, width; their top, height
 emit("tcard_w", [L["tcard"][1] for L in LEVELS])
@@ -1231,7 +1259,7 @@ for i, t in dash_nt.items():                               # the dashboard
     nt[i] = t
 text(27, DASH_TEXT_COL, f"LAP 1/{LAPS}")                  # its readout: white on black
 text(28, DASH_TEXT_COL, "POS 4/4")
-emit("nt_data", nt + attr)
+emit_screen("nt_data", nt + attr)
 emit("attr1", attr[16:32])                                 # nametable 1's, for the sky rows
 const("NROWS", NROWS)
 
