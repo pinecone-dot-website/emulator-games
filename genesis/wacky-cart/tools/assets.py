@@ -12,7 +12,7 @@ ns = dict(math=math, MW=32, MH=16)
 for node in tree.body:
     if isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id in ('MW','CARVE','LEVELS','ICONS') for t in node.targets):
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'tracks', 'exec'), ns)
-    if isinstance(node, ast.FunctionDef) and node.name == 'build_track':
+    if isinstance(node, ast.FunctionDef) and node.name in ('build_track','diag_solid'):
         exec(compile(ast.Module(body=[node], type_ignores=[]), 'tracks', 'exec'), ns)
 levels = ns['LEVELS']
 for level in levels:
@@ -28,11 +28,13 @@ def tile(p):
 for c in range(16): tile([[c]*8 for _ in range(8)])
 # ASCII tile index = 16 + code - 32.
 font=ImageFont.truetype(str(NES/'art/fonts/nintendo-nes-font/nintendo-nes-font.ttf'),64)
+glyphs=[]
 for code in range(32,96):
     im=Image.new('L',(64,72)); ImageDraw.Draw(im).text((0,56),chr(code),font=font,fill=255,anchor='ls')
     p=[[15 if im.getpixel((x*8+4,y*8+4))>127 else 0 for x in range(8)] for y in range(8)]
     if code==47: p=[[15 if x==6-y else 0 for x in range(8)] for y in range(8)]
-    tile(p)
+    tile([[15 if c else 7 for c in row] for row in p])
+    glyphs.append(p)
 lines.append(f'#define EDGE_BASE {len(tiles)}')
 for color in (3,4,5,6):
     for kind in range(2):
@@ -80,7 +82,8 @@ for y in range(16):
 lines.append(f'#define MOON_TILE {len(tiles)}')
 for tx in range(2):
     for ty in range(2): tile([row[tx*8:tx*8+8] for row in moon[ty*8:ty*8+8]])
-lines.append(f'#define CLOUD_TILE {tile([[9 if 2<=y<=5 else 1 for x in range(8)] for y in range(8)])}')
+import road
+road.emit(tile,arr,lines)
 # Leaderboard faces from the NES ICONS table, in palette 0: '1' is the HUD's dark (7), '2'
 # the driver's minimap colour, '3' white.
 DOT_COLOURS=(12,10,11,13)
@@ -119,16 +122,6 @@ for driver in ('dusty','jeff','kip','bonnie'):
                 big.extend(sum(int(rows[ty*8+y][tx*8+x],16)<<((7-x)*4) for x in range(8)) if ty*8+y<h else 0 for y in range(8))
 blocks=['{'+','.join(f'0x{v:08x}UL' for v in big[i*192:(i+1)*192])+'}' for i in range(20)]
 lines.append('static const u32 big_art[4][5][24*8] = {'+','.join('{'+','.join(blocks[d*5:d*5+5])+'}' for d in range(4))+'};')
-# Larger menu illustrations, retaining each model's unique silhouette.
-portraits=[]
-for driver in ('dusty','jeff','kip','bonnie'):
-    rows=sprite_data['portraits'][driver]
-    base=len(tiles)
-    for tx in range(8):
-        for ty in range(6):
-            tile([[int(rows[ty*8+y][tx*8+x],16) if ty*8+y<len(rows) else 0 for x in range(8)] for y in range(8)])
-    portraits.append(base)
-arr('u16','portraits[4]',portraits)
 # Select-screen close-ups: name-table entries for 8x8-tile faces on palette lines 1-2.
 # Identical tiles (plain card background) are shared.
 import sys
@@ -176,11 +169,18 @@ lines.append('};')
 preview=[]
 for L in levels:
     p=[[10 if L['cells'][(y//2)*32+x//2]==0 else 7 for x in range(64)] for y in range(32)]
+    for (x,y),kind in L['diag'].items():
+        for u,v in ((0,0),(1,0),(0,1),(1,1)):
+            dx,dy=(u+.5)/2,(v+.5)/2
+            if not ns['diag_solid'](kind,dx,dy):
+                p[y*2+v][x*2+u]=10
     preview.append(len(tiles))
     for ty in range(4):
         for tx in range(8): tile([[p[ty*8+y][tx*8+x] for x in range(8)] for y in range(8)])
 assert len(tiles)<1536, 'Tile graphics overlap plane A'
 arr('u16','preview_base[3]',preview)
 arr('u32','preview_tiles[768]',[f'0x{v:08x}UL' for t in tiles[-96:] for v in t])
+import title
+title.emit(arr,lines,glyphs)
 (OUT/'assets.h').write_text('\n'.join(lines)+'\n')
 print(f'{len(tiles)} tiles; NES tracks and Genesis model sprites')
