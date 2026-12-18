@@ -58,6 +58,7 @@ DASH_DELAY = 19            ; IRQ wait (5 cycles each): the dashboard on in line 
 
 BTN_A      = $80
 BTN_B      = $40
+BTN_SELECT = $20
 BTN_START  = $10
 BTN_UP     = $08
 BTN_DOWN   = $04
@@ -120,7 +121,7 @@ mp0_hi: .res 1
 mp:     .res 2             ; the map, for the rays (the page moves as a ray steps in y)
 cp:     .res 2             ; a cell's map or sector byte (cell_index)
 ci_t:   .res 1
-level:  .res 1             ; the track: 0 SUNDAY LOOP, 1 MOONLIGHT MILE
+level:  .res 1             ; 0 Sunday Loop, 1 Moonlight Mile, 2 Zigzag
 dxl:    .res 1             ; ray length per x grid line, 8.8
 dxh:    .res 1
 dyl:    .res 1
@@ -173,7 +174,7 @@ dface:       .res 1        ;   0 entered across an x line, 1 a y line
 dquad:       .res 1        ;   the ray's quadrant
 dpar:        .res 1        ;   the cell's colour bit
 dneg:        .res 1        ;   $FF: the entry is below the diagonal (u + v < 1)
-menu:        .res 1        ; 1: a menu screen (NMI does only what menus need), 0: racing
+menu:        .res 1        ; 0 race, 1 drivers, 2 tracks, 3 title
 sel:         .res 1        ; driver select: the highlighted card
 driver:      .res 1        ; the driver chosen
 mt_dirty:    .res 1        ; NMI: write mtext (the highlighted driver's name and tagline)
@@ -190,7 +191,11 @@ rng:         .res 1        ; random numbers (rand); never 0
 lb_hold:     .res 1        ; drawn frames the leaderboard has differed from what's shown
 twinkle_t:   .res 1        ; ticks to the night sky's next twinkle
 mus_timer:   .res 4        ; frames left of each part's note
-mus_on:      .res 1        ; the track has music
+song_id:     .res 1        ; race songs 0-2, menu songs 3-5
+mus_loop:    .res 4
+lead_duty:   .res 1
+beat:        .res 1
+beat_timer:  .res 1
 vol_lead:    .res 1        ; the lead's volume as it decays
 sky_rep:     .res 1        ; the sky's scroll: which time round its strip (0-2)
 moon_shown:  .res 1        ; the moon's tiles are in the nametable
@@ -198,6 +203,10 @@ spin_t:      .res 1        ; spinning out: ticks left (0: driving)
 slide_hd:    .res 1        ; the way the kart slides while it spins (heading >> 2)
 on_oil:      .res 1        ; on a slick last tick (it takes leaving one to be caught again)
 bump_t:      .res 1        ; ticks until the next bump can sound
+panel:       .res 1        ; offset into panel_tiles, zero during normal driving
+panel_shown: .res 1        ; last panel sent to the PPU
+bass_gate:   .res 1        ; triangle and pulse settings to restore on resume
+pulse_gate:  .res 1
 race_state:  .res 1        ; 0 countdown, 1 racing, 2 finished
 count_t:     .res 1        ; countdown ticks
 lap_d:       .res 1        ; HUD digits (NMI writes them)
@@ -207,7 +216,7 @@ msg_timer:   .res 1
 src:         .res 2
 sfx_ptr:     .res 2        ; NMI's pulse-1 sequence (hi byte 0: none)
 sfx_wait:    .res 1
-irq_phase:   .res 1        ; 0-3: next IRQ is a split, 4: the upload
+irq_phase:   .res 1        ; 0-3 race splits, 4 upload, 5+ title strips
 sp_ctrl:     .res 4        ; per split: PPUCTRL and the scroll's x for what's below it (NMI
 sp_x:        .res 4        ;   sets the sky's, split 0)
 nmi_t:       .res 1
@@ -396,7 +405,9 @@ got:
     sta $4015
     jsr title_screen
     jsr select_screen
+pick_track:
     jsr track_screen       ; (all three leave the screen off)
+start_grid:
     jsr set_view_banks
     ldx #0                 ; no menu sprites in the race
     lda #$FF
@@ -404,6 +415,17 @@ got:
     inx
     bne :-
     stx menu
+    stx panel
+    stx panel_shown
+    stx pressed
+    stx flick
+    stx flick_n
+    stx flick_r
+    stx sky_rep
+    stx msg_timer
+    stx twinkle_t
+    dex
+    stx eng_last
 
     lda #$24               ; nametable 1: zeros, but for the sky's right half (the sky scrolls
     sta PPUADDR            ;   across both). For a few dots the IRQ's palette pointer makes
@@ -439,23 +461,11 @@ got:
     sta PPUADDR
     lda #$00
     sta PPUADDR
-    ldx #0
-:   lda nt_data,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+256,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+512,x
-    sta PPUDATA
-    inx
-    bne :-
-:   lda nt_data+768,x
-    sta PPUDATA
-    inx
-    bne :-
+    lda #<nt_data
+    sta src
+    lda #>nt_data
+    sta src+1
+    jsr unpack_screen
 
     ; multiply pointer high bytes never change
     ldx #0
@@ -544,6 +554,50 @@ got:
     sta PPUCTRL            ; it turns rendering on
 
 main_loop:
+    lda pressed
+    beq drive_frame
+    ldx #0
+    stx pressed
+    ldx panel
+    bne options
+    and #BTN_START
+    beq drive_frame
+    lda #PAUSE_PANEL       ; NMI keeps displaying the last frame and polling the pad
+    sta panel
+    jsr silence
+paused:
+    jsr wait_nmi
+    lda pressed
+    beq paused
+    ldx #0
+    stx pressed
+options:
+    tax
+    and #BTN_START
+    beq choose
+    lda panel
+    cmp #FINISH_PANEL
+    beq retry
+    lda bass_gate
+    sta $4008
+    lda pulse_gate
+    sta $4000
+    lda nmi_count          ; ignore every tick spent paused, including counter wraps
+    sta last_count
+    lda #0
+    sta panel
+    jmp drive_frame
+choose:
+    txa
+    and #BTN_SELECT
+    bne advance
+    txa
+    and #BTN_B
+    bne tracks
+    lda panel
+    cmp #PAUSE_PANEL
+    beq paused
+drive_frame:
     jsr move_karts
     jsr race_update
     jsr cast_rays
@@ -554,11 +608,81 @@ main_loop:
     lda #1
     sta ready
     jmp main_loop
+
+; All transitions leave the main loop at the same stack depth. Rebuild both
+; nametables, the minimap, and the split schedule even when retrying.
+tracks:
+    jsr leave_race
+    jmp pick_track
+advance:
+    jsr leave_race
+    inc level
+    lda level
+    cmp #NUM_LEVELS
+    bcc :+
+    lda #0
+    sta level
+:   jmp start_grid
+retry:
+    jsr leave_race
+    jmp start_grid
+.endproc
+
+.proc leave_race
+:   lda ready              ; let the two-part view upload complete before blanking
+    bne :-
+    jsr screen_off
+    lda #0
+    sta sfx_ptr+1
+    sta panel
+    jmp silence
+.endproc
+
+.proc silence
+    lda #$30
+    sta $4000
+    sta $4004
+    sta $400C
+    lda #$80
+    sta $4008
+    rts
 .endproc
 
 ; ---------------------------------------------------------------------------
 ; Title and driver select. Static screens with their own banks; the race's NMI work, splits
-; and upload all wait until the race.
+; and upload all wait until the race. Title uses its own CHR splits.
+
+; Expand a static nametable to PPUDATA with rendering off. 1..127 literals,
+; $81..$FF repeat the next byte 1..127 times. Y walks across page boundaries.
+.proc unpack_screen
+    ldy #0
+block:
+    jsr read
+    tax
+    beq done
+    bmi run
+literal:
+    jsr read
+    sta PPUDATA
+    dex
+    bne literal
+    beq block
+run:
+    and #$7F
+    tax
+    jsr read
+:   sta PPUDATA
+    dex
+    bne :-
+    beq block
+read:
+    lda (src),y
+    iny
+    bne done
+    inc src+1
+done:
+    rts
+.endproc
 
 ; Load a menu screen (rendering off): src = its nametable and attributes (1024 bytes), A/X =
 ; its palette. Menu banks for the background, no sprites.
@@ -583,15 +707,8 @@ main_loop:
     sta PPUADDR
     lda #$00
     sta PPUADDR
-    ldx #4
+    jsr unpack_screen
     ldy #0
-:   lda (src),y
-    sta PPUDATA
-    iny
-    bne :-
-    inc src+1
-    dex
-    bne :-
     lda #$FF
 :   sta oam,y
     iny
@@ -614,7 +731,9 @@ main_loop:
 ; Just after an NMI (so in vblank): NMI and rendering off
 .proc screen_off
     jsr wait_nmi
+    sei
     lda #0
+    sta MMC3_IRQ_OFF
     sta PPUCTRL
     sta PPUMASK
     rts
@@ -627,8 +746,10 @@ main_loop:
     rts
 .endproc
 
-; The title: the name, a kart, PRESS START blinking (background palette 1's colour 2)
+; The title uses both background banks, with no sprites.
 .proc title_screen
+    lda #TITLE_SONG
+    jsr music_start
     lda #<title_nt
     sta src
     lda #>title_nt
@@ -638,29 +759,21 @@ main_loop:
     lda #<title_pal
     ldx #>title_pal
     jsr load_menu
-    lda #2                 ; the kart: Dusty's, from its chunk in R2
-    sta MMC3_SEL
-    lda #TITLE_KART_BK
-    sta MMC3_DATA
-    ldx #0
-:   lda title_oam,x
-    sta oam+8,x
-    inx
-    cpx #TITLE_SPRS * 4
-    bne :-
     jsr screen_on
+    lda #3
+    sta menu
+    cli
     lda #0
     sta pressed
 loop:
     jsr wait_nmi
-    lda nmi_count          ; blink: off 16 frames in 64
-    and #$30
-    cmp #$30
-    bne :+
-    lda #$0F
-    bne :++
-:   lda #$30
-:   sta pal_buf+6
+    lda nmi_count          ; flash the gold paint and START chevrons
+    and #$1F
+    cmp #5
+    lda #$27
+    bcs :+
+    lda #$37
+:   sta pal_buf+2
     lda pressed
     and #BTN_START | BTN_A
     beq loop
@@ -675,6 +788,8 @@ loop:
 ; Driver select: Left/Right move the cursor along the four cards, A or START picks: Dusty, Jeff,
 ; Kip or Bonnie. (A card whose driver isn't ready, drv_ready 0, just says so.)
 .proc select_screen
+    lda #DRIVER_SONG
+    jsr music_start
     lda #<select_nt
     sta src
     lda #>select_nt
@@ -684,7 +799,7 @@ loop:
     lda #<select_pal
     ldx #>select_pal
     jsr load_menu
-    lda #0
+    lda driver
     sta sel
     jsr show_driver
     jsr screen_on
@@ -750,6 +865,8 @@ moved:
 
 ; Track select: Left/Right between the tracks, A or START races there (level = the choice)
 .proc track_screen
+    lda #TRACK_SONG
+    jsr music_start
     lda #<track_nt
     sta src
     lda #>track_nt
@@ -759,7 +876,7 @@ moved:
     lda #<track_pal
     ldx #>track_pal
     jsr load_menu
-    lda #0
+    lda level
     sta tsel
     jsr show_track
     jsr screen_on
@@ -805,6 +922,12 @@ moved:
     ldx #>sfx_beep
     jsr play_sfx
     jmp loop
+:   lda t0
+    and #BTN_B
+    beq :+
+    jsr screen_off
+    jsr select_screen
+    jmp track_screen
 :   lda t0
     and #BTN_A | BTN_START
     beq loop
@@ -925,6 +1048,7 @@ moved:
     sta race_state
     sta count_t
     sta bump_t
+    lda level
     jsr music_start
     ldx #NUM_OP - 1
 :   lda op_xl,x
@@ -1128,15 +1252,8 @@ step:
     beq msg_done
     dec msg_timer
     bne msg_done
-    lda race_state         ; a message ran out: blank, or once finished, how to go again
-    cmp #2
-    beq :+
     lda #<msg_blank
     ldx #>msg_blank
-    jsr set_message
-    jmp msg_done
-:   lda #<msg_again
-    ldx #>msg_again
     jsr set_message
 msg_done:
     lda race_state         ; 3, 2, 1, GO! a second apart
@@ -1190,17 +1307,6 @@ count_done:
     clc
     adc #$33               ; duty 12.5%, constant volume 3..6
     sta $4004
-    lda race_state         ; finished: START goes again (presses before that don't count)
-    cmp #2
-    bne :+
-    lda pressed
-    and #BTN_START
-    beq :+
-    lda #0
-    sta pressed
-    jmp race_init
-:   lda #0
-    sta pressed
     rts
 .endproc
 
@@ -1936,7 +2042,12 @@ next:
     tya
     tax
     pla
-    jsr show_message
+    jsr set_message        ; keep the placing visible until the player chooses
+    lda #0
+    sta msg_timer
+    sta pressed
+    lda #FINISH_PANEL
+    sta panel
     lda #<sfx_finish
     ldx #>sfx_finish
     jmp play_sfx
@@ -3832,13 +3943,29 @@ race:
     sta PPUADDR
     lda #<MSG_ADDR
     sta PPUADDR
+    lda panel
+    cmp #PAUSE_PANEL
+    beq hide_message       ; keep GO! and countdown prompts out of the pause panel
     .repeat ::MSG_LEN, I
         lda msg_buf+I
         sta PPUDATA
     .endrepeat
+    jmp message_done
+hide_message:
+    lda #0                 ; leave msg_buf and its timer intact for resume
+    .repeat ::MSG_LEN
+        sta PPUDATA
+    .endrepeat
+message_done:
     lda up_b               ; the view's bottom rows, if the upload IRQ sent its top ones: the
     bne :+                 ;   frame is whole before the next is shown
+    ldx panel
+    cpx panel_shown
+    bne panel_changed
     jmp moon
+panel_changed:
+    jsr write_panel        ; no view upload or moon update in this vblank
+    jmp no_b
 :   lda #>(VIEW_ADDR + UP_A * 32)
     sta PPUADDR
     lda #<(VIEW_ADDR + UP_A * 32)
@@ -3921,14 +4048,44 @@ no_b:
     sta nmi_btn
     ; nothing below here changes when the IRQ fires
     inc nmi_count
+    lda panel
+    cmp #PAUSE_PANEL
+    beq quiet
     jsr sfx_update
     jsr music_update
+quiet:
     pla
     tay
     pla
     tax
     pla
     rti
+.endproc
+
+; Four 14-tile rows in the empty centre of the HUD. Unroll the row to
+; finish well inside vblank, including the OAM DMA and regular HUD writes.
+.proc write_panel
+    stx panel_shown
+    ldy #<PANEL_ADDR
+row:
+    lda #>PANEL_ADDR
+    sta PPUADDR
+    sty PPUADDR
+    .repeat ::MSG_LEN, I
+        lda panel_tiles+I,x
+        sta PPUDATA
+    .endrepeat
+    txa
+    clc
+    adc #MSG_LEN
+    tax
+    tya
+    clc
+    adc #32
+    tay
+    cpy #<(PANEL_ADDR + 4*32)
+    bne row
+    rts
 .endproc
 
 .proc read_pad
@@ -3992,7 +4149,24 @@ text_done:
     lda #0
     sta PPUSCROLL
     sta PPUSCROLL
-    jsr read_pad
+    lda menu
+    cmp #3
+    bne :+
+    lda #0
+    sta MMC3_SEL
+    lda #BK_TITLE
+    sta MMC3_DATA
+    lda #1
+    sta MMC3_SEL
+    lda #BK_TITLE+2
+    sta MMC3_DATA
+    lda #5
+    sta irq_phase
+    lda #TITLE_LATCH
+    sta MMC3_LATCH
+    sta MMC3_RELOAD
+    sta MMC3_IRQ_ON
+:   jsr read_pad
     lda nmi_btn
     eor #$FF
     and buttons
@@ -4023,6 +4197,7 @@ text_done:
     sta sfx_wait
     iny
     lda (sfx_ptr),y
+    sta pulse_gate
     sta $4000
     iny
     lda (sfx_ptr),y
@@ -4049,13 +4224,33 @@ stop:
 
 .include "music.s"
 
-; MMC3 IRQs. Phases 0-2, the line before rows 4, 8 and 12 begin: switch one background bank
-; in that line's hblank (dots ~249-324: after its last tile fetch, before the next line's
-; first), then the other one, whose tiles the next few rows don't use. Phase 3, in the view's
-; last line: rendering off at its end, and the finished frame goes into the nametable while the bottom of the
-; screen is black anyway. 512 bytes, ~4.1k cycles.
-; Its own page-aligned segment: a delay loop's branch that crosses a page takes a cycle more
-; per pass, and an edit anywhere above once moved the blanking ~30 dots late that way.
+.proc title_irq
+    sta MMC3_IRQ_OFF
+    txa                    ; phase 5 replaces slot 0 with strip 2, then 1 with 3, etc.
+    eor #1
+    and #1
+    sta MMC3_SEL
+    txa
+    asl a
+    clc
+    adc #BK_TITLE-6
+    sta MMC3_DATA
+    inc irq_phase
+    lda title_delays-5,x
+    beq done
+    sta MMC3_LATCH
+    sta MMC3_RELOAD
+    sta MMC3_IRQ_ON
+done:
+    pla
+    tax
+    pla
+    rti
+.endproc
+
+; Race IRQs 0-3 switch banks in hblank. Phase 4 blanks the view at line 183
+; and uploads up to 320 bytes. Page-align the timing loops so edits to CODE
+; can't change cycles by pushing a loop branch across a page.
 .segment "IRQCODE"
 .proc irq
     pha
@@ -4063,8 +4258,9 @@ stop:
     pha
     ldx irq_phase
     cpx #4
-    bne split
-    jmp upload
+    bcc split
+    beq upload
+    jmp title_irq
 split:
     sta MMC3_IRQ_OFF       ; acknowledge
     sta MMC3_IRQ_ON
@@ -4227,10 +4423,6 @@ qxneg:                      ; per quadrant: $80 if the ray goes -x, -y
     .byte $00, $80, $80, $00
 qyneg:
     .byte $00, $00, $80, $80
-title_pal:                  ; the title: text, PRESS START (blinks), -, the big name; the
-                            ;   kart's tyres dark grey (black on black would vanish)
-    .byte $0F,$0F,$30,$0F, $0F,$0F,$30,$0F, $0F,$0F,$30,$0F, $0F,$30,$25,$0F
-    .byte $0F,$30,$2D,$0F, $0F,$2D,$25,$30, $0F,$0F,$1A,$30, $0F,$0F,$27,$30
 track_pal:                  ; track select: text, then each track's card (road white, barriers
     .byte $0F,$0F,$30,$0F, $0F,$0F,$30,$1A, $0F,$0F,$30,$12, $0F,$0F,$30,$27   ; in a colour)
     .byte $0F,$30,$2D,$0F, $0F,$0F,$12,$30, $0F,$0F,$1A,$30, $0F,$0F,$27,$30

@@ -32,6 +32,34 @@ def emit(name, data, per=16):
         lines.append("    .byte " + ",".join(f"${b & 0xFF:02X}" for b in data[i:i + per]))
 
 
+def emit_screen(name, data):
+    """A nametable including attributes. High bit marks a run, zero ends the stream."""
+    assert len(data) == 1024
+    packed, literal = [], []
+
+    def flush():
+        if literal:
+            packed.extend([len(literal), *literal])
+            literal.clear()
+
+    i = 0
+    while i < len(data):
+        n = 1
+        while n < 127 and i+n < len(data) and data[i+n] == data[i]:
+            n += 1
+        if n >= 3:
+            flush()
+            packed.extend([128 + n, data[i]])
+            i += n
+        else:
+            literal.append(data[i])
+            i += 1
+            if len(literal) == 127:
+                flush()
+    flush()
+    emit(name, packed + [0])
+
+
 def const(name, v):
     lines.append(f"{name} = {v}")
 
@@ -66,8 +94,7 @@ LEVELS = [
          start=[(3.5, 9.9), (2.5, 10.7), (3.25, 11.5)], player=(2.5, 12.3),
          oil=[(10.0, 2.4), (22.0, 13.6)],
          # night: a dark blue sky full of stars, a dark road, the barriers in grey and maroon
-         bg=[0x0F, 0x0F, 0x30, 0x0A, 0x0F, 0x01, 0x10, 0x06, 0x0F, 0x2D, 0x10, 0x06, 0x0F, 0x01, 0x30, 0x10],
-         music=True),
+         bg=[0x0F, 0x0F, 0x30, 0x0A, 0x0F, 0x01, 0x10, 0x06, 0x0F, 0x2D, 0x10, 0x06, 0x0F, 0x01, 0x30, 0x10]),
     # (a working name: the theme comes later)
     dict(name="ZIGZAG", desc="MIND THE POINTY BITS",
          # 45-degree legs: three teeth down from the top, two up from the bottom between them
@@ -190,7 +217,7 @@ for nm in ("oil_xl", "oil_xh", "oil_yl", "oil_yh"):
     lv_field(nm, NOIL)
 for nm in ("lv_startx", "lv_starty", "lv_starta"):
     lv_field(nm, 2)                         # the player's start (8.8 cells; heading, 10 bits)
-for nm in ("lv_nsec", "lv_nsecq1", "lv_nsecb", "lv_nwp", "lv_flat", "lv_music", "lv_stars", "lv_codeoff", "lv_map_hi", "lv_sec_hi"):
+for nm in ("lv_nsec", "lv_nsecq1", "lv_nsecb", "lv_nwp", "lv_flat", "lv_stars", "lv_codeoff", "lv_map_hi", "lv_sec_hi"):
     lv_field(nm, 1)
 lv_field("lv_bg", 16)                       # background palettes
 off = 0
@@ -215,7 +242,7 @@ for n, L in enumerate(LEVELS):
     px, py = L["player"]
     blk += [wlo(px), whi(px), wlo(py), whi(py), 768 & 255, 768 >> 8]   # facing north
     nsec = L["nsec"]
-    blk += [nsec, nsec // 4 + 1, nsec - nsec // 4, len(T), int(L.get("flat", False)), int(L.get("music", False)),
+    blk += [nsec, nsec // 4 + 1, nsec - nsec // 4, len(T), int(L.get("flat", False)),
             int(L["sky"] == "stars"), NCODES if L.get("low") else 0,
             ]
     lines.append(f"lv{n}:")
@@ -548,7 +575,7 @@ def minimap(L):
 # 8, exactly the font's pixels. It has no "/", so that one's drawn here in its style.
 FONT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "art", "fonts",
                          "nintendo-nes-font", "nintendo-nes-font.ttf")
-FONT_CHARS = "ACDEFGHIKLNOPRSTUWY!0123456789BMV?:.JZ"
+FONT_CHARS = "ACDEFGHIKLNOPRSTUWY!0123456789BMV?:.JZX"
 SLASH = [".....11.", "....11..", "....11..", "...11...", "..11....", "..11....", ".11.....", "........"]
 
 
@@ -605,12 +632,20 @@ MESSAGES = {
     "msg_fin2": "FINISH 2ND",
     "msg_fin3": "FINISH 3RD",
     "msg_fin4": "FINISH 4TH",
-    "msg_again": "START: AGAIN",
     "msg_spin": "SPIN OUT!",
 }
 for name, s in MESSAGES.items():
     emit(name, [glyph[c] for c in s.center(MSG_LEN)])
 const("MSG_LEN", MSG_LEN)
+# Each panel fits between the minimap and standings. One byte selects all four rows.
+panels = [("", "", "", ""),
+          ("PAUSED", " START  RESUME", " SELECT NEXT  ", " B      TRACKS"),
+          ("RESULTS", " START  RETRY ", " SELECT NEXT  ", " B      TRACKS")]
+assert all(len(row) <= MSG_LEN for panel in panels for row in panel)
+emit("panel_tiles", [glyph[c] for panel in panels for row in panel for c in row.center(MSG_LEN)])
+const("PAUSE_PANEL", 4 * MSG_LEN)
+const("FINISH_PANEL", 8 * MSG_LEN)
+const("PANEL_ADDR", "$2000 + 2*32 + 10")
 lines.append("msg_fin_lo:\n    .lobytes msg_fin1, msg_fin2, msg_fin3, msg_fin4")
 lines.append("msg_fin_hi:\n    .hibytes msg_fin1, msg_fin2, msg_fin3, msg_fin4")
 
@@ -985,7 +1020,7 @@ banks += [bank(d0)] + [bank(d) for d in d1]
 
 # ------------------------------------------------------------------ title and driver select
 # Two screens before the race, with banks of their own (no splits there): M0 (R0) the driver
-# portraits, M1 (R1) the font (at the same numbers as in the race) and the big title letters.
+# portraits, M1 (R1) the font (at the same numbers as in the race) and track text.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import portraits                                           # noqa: E402
 
@@ -1024,34 +1059,7 @@ CARD_REMAP = [(0, 1, 2), (0, 1, 2), (0, 2, 3), (0, 1, 2)]
 drv_tiles = [portrait_tiles(d[0], CARD_REMAP[i]) for i, d in enumerate(DRIVERS)]
 assert len(m0) <= 128, len(m0)
 
-# the title, 2x the font: white with a pink drop shadow (background palette 3)
-TITLE = "KART RACER"
-TITLE_COLS = len(TITLE) * 2                                # 16 px a letter
-strip = [[0] * (TITLE_COLS * 8 + 2) for _ in range(17)]
-for i, ch in enumerate(TITLE):
-    for gy, row in enumerate(FONT.get(ch, ["........"] * 8)[:7]):
-        for gx, b in enumerate(row):
-            if b == "1":
-                for dy in range(2):
-                    for dx in range(2):
-                        X, Y = i * 16 + gx * 2 + dx, gy * 2 + dy
-                        strip[Y][X] = 1
-                        if strip[Y + 1][X + 1] == 0:
-                            strip[Y + 1][X + 1] = 2
 m1 = dict(font_A1)
-title_nt, t_idx = [], {}
-for ty in range(2):
-    for tx in range(TITLE_COLS):
-        px = [[strip[ty * 8 + y][tx * 8 + x] for x in range(8)] for y in range(8)]
-        if not any(any(r) for r in px):
-            title_nt.append(0)
-            continue
-        t = tile(px)
-        if t not in t_idx:
-            t_idx[t] = len(t_idx) + 1
-            m1[t_idx[t]] = t
-        title_nt.append(128 + t_idx[t])
-assert len(t_idx) < FONT_LOCAL
 MENU_BANK = len(banks)
 banks += [bank(m0), bank(m1)]                              # 9 M0, 10 M1
 KART_BANK = len(banks)                                     # 11+: the kart chunks, two a bank
@@ -1090,31 +1098,15 @@ def attrs(areas):
     return out
 
 
-# Title: the big name, a line, PRESS START (palette 1, which blinks), a kart (sprites)
-t_screen = screen([(10, 9, "TITLE TO COME"), (22, 10, "PRESS START")],
-                  [(6, (32 - TITLE_COLS) // 2, TITLE_COLS, title_nt)])
-emit("title_nt", t_screen + attrs([(6, 7, 0, 31, 3), (22, 23, 8, 23, 1)]))
-# its kart: the front view at the biggest size, in blue, in the middle
-front = kart_lists[(0 * NVIEWS + 4) * len(KART_W) + len(KART_W) - 1]   # Dusty, front, biggest
-rows5 = kart_rows[-1]
-toam = []
-for i, t in enumerate(front):
-    if t:
-        tx, p = divmod(i, rows5)
-        toam += [118 + 16 * p - 1, t, 1, 108 + 8 * tx]
-emit("title_oam", toam)
-const("TITLE_SPRS", len(toam) // 4)
-const("TITLE_KART_BK", "KART_BK0 + 0 * NVIEWS + 4")                # its chunk, in R2
-
 # Select: the four cards (portraits) in a row, short names under them, the highlighted
 # one's name and tagline (rows 18, 20: written by NMI), how to pick
 CARD_COLS = [1, 9, 17, 25]
 CARD_ROW = 8
 s_screen = screen([(3, 7, "CHOOSE YOUR DRIVER")] +
                   [(CARD_ROW + 7, c + (6 - len(d[1])) // 2, d[1]) for c, d in zip(CARD_COLS, DRIVERS)] +
-                  [(24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
+                  [(24, 7, "LEFT RIGHT: PICK"), (25, 7, "A OR START: NEXT")],
                   [(CARD_ROW, c, 6, tl) for c, tl in zip(CARD_COLS, drv_tiles)])
-emit("select_nt", s_screen + attrs([(CARD_ROW, CARD_ROW + 5, c, c + 5, CARD_PAL[i])
+emit_screen("select_nt", s_screen + attrs([(CARD_ROW, CARD_ROW + 5, c, c + 5, CARD_PAL[i])
                                     for i, c in enumerate(CARD_COLS)]))
 emit("drv_ready", [1 if d[4] else 0 for d in DRIVERS])
 emit("card_x", [c * 8 for c in CARD_COLS])
@@ -1164,9 +1156,10 @@ for n, L in enumerate(LEVELS):
     tcards.append((TCARD_ROW, TCARD_COL[n], TW, tl))
     L["tcard"] = (TCARD_COL[n] * 8, TW * 8, TH * 8)
 assert len(m2) <= 128, len(m2)
-tr_screen = screen([(3, 9, "CHOOSE A TRACK"), (24, 6, "LEFT RIGHT: PICK"), (25, 6, "A OR START: RACE")],
+tr_screen = screen([(3, 9, "CHOOSE A TRACK"), (24, 7, "LEFT RIGHT: PICK"), (25, 7, "A OR START: RACE"),
+                    (26, 7, "B: DRIVERS")],
                    tcards)
-emit("track_nt", tr_screen + attrs([(TCARD_ROW, TCARD_ROW + MH * TP // 8 - 1, TCARD_COL[n], TCARD_COL[n] + c[2] - 1, 1 + n)
+emit_screen("track_nt", tr_screen + attrs([(TCARD_ROW, TCARD_ROW + MH * TP // 8 - 1, TCARD_COL[n], TCARD_COL[n] + c[2] - 1, 1 + n)
                                     for n, c in enumerate(tcards)]))
 emit("tcard_x", [L["tcard"][0] for L in LEVELS])         # each card's left, width; their top, height
 emit("tcard_w", [L["tcard"][1] for L in LEVELS])
@@ -1178,6 +1171,15 @@ lines.append("trk_text_lo:\n    .lobytes " + ",".join(f"trk_text{n}" for n in ra
 lines.append("trk_text_hi:\n    .hibytes " + ",".join(f"trk_text{n}" for n in range(len(LEVELS))))
 TRACK_BANK = len(banks)
 banks += [bank(m2)]
+import title
+title_nt, strips, clocks = title.pack(title.draw(DRIVERS, FONT), tile)
+emit_screen("title_nt", title_nt + attrs(title.AREAS))
+emit("title_pal", title.PALETTE + [15]*16)
+const("BK_TITLE", 2*len(banks))
+const("TITLE_LATCH", clocks[0])
+emit("title_delays", [b-a-1 for a,b in zip(clocks, clocks[1:])] + [0])
+for strip in strips:
+    banks.append(bank({v:k for k,v in strip.items()}))
 for name, k in (("BK_A0", 0), ("BK_A1", 1), ("BK_B0", 2), ("BK_B1", 3), ("BK_B0D", 4),
                 ("BK_B1D", 5), ("BK_A0D", 6), ("BK_A1D", 7), ("BK_B8L", B8L_BANK), ("BK_SPR", SPR_BANK),
                 ("BK_M0", MENU_BANK), ("BK_M1", MENU_BANK + 1), ("BK_M2", TRACK_BANK)):
@@ -1231,7 +1233,7 @@ for i, t in dash_nt.items():                               # the dashboard
     nt[i] = t
 text(27, DASH_TEXT_COL, f"LAP 1/{LAPS}")                  # its readout: white on black
 text(28, DASH_TEXT_COL, "POS 4/4")
-emit("nt_data", nt + attr)
+emit_screen("nt_data", nt + attr)
 emit("attr1", attr[16:32])                                 # nametable 1's, for the sky rows
 const("NROWS", NROWS)
 

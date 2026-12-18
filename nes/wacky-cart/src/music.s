@@ -1,31 +1,43 @@
-; Moonlight Mile's music: the song from ../nes-demo (src/audio.s), its lead and bass. Its third
-; part, the arpeggio, was on pulse 2: here that's the engine, and the engine's pitch is the
-; speedometer you hear, so it stays. The lead shares pulse 1 with the sound effects: an effect
-; has the channel while it plays, and the lead comes back with its next note. The bass is the
-; triangle (an octave below the same period). Called from the race's NMI, after sfx_update.
-; Song format: (note, frames) pairs, note 0 = rest, $FF = back to the part's start.
-
+; Called at 60 Hz after sound effects. Pulse 1 yields to effects, triangle plays
+; bass. The menus also use pulse 2 for a short doubling voice and noise for drums.
+; The engine and scrapes own those two channels throughout a race.
+; Stream: (note, frames) pairs, 0 rests, $FF loops to the start of this voice.
 SONG_LOOP = $FF
+TITLE_SONG = 3
+DRIVER_SONG = 4
+TRACK_SONG = 5
 
-; Starts the track's music, if it has some (lv_music), or silences it.
+; A = song index. Called with NMI off when changing screens.
 .proc music_start
+    sta song_id
+    tay
+    lda duty,y
+    sta lead_duty
     lda #0
-    sta mus_on
     sta vol_lead
-    lda #$80               ; the triangle quiet
-    sta $4008
-    lda lv_music           ; (the track's: Moonlight Mile's)
-    beq done
-    ldx #3
-:   lda song_starts,x
-    sta mus_ptr,x
-    dex
-    bpl :-
+    sta beat
     lda #1
-    sta mus_timer+0
+    sta beat_timer
+    sta mus_timer
     sta mus_timer+2
-    sta mus_on
-done:
+    lda #$80
+    sta bass_gate
+    sta $4008
+    lda #$30
+    sta $4004
+    sta $400C
+    tya
+    asl a
+    asl a
+    tay
+    ldx #0
+:   lda song_starts,y
+    sta mus_ptr,x
+    sta mus_loop,x
+    iny
+    inx
+    cpx #4
+    bne :-
     rts
 .endproc
 
@@ -34,9 +46,9 @@ done:
     lda (mus_ptr,x)
     cmp #SONG_LOOP
     bne :+
-    lda song_starts,x
+    lda mus_loop,x
     sta mus_ptr,x
-    lda song_starts+1,x
+    lda mus_loop+1,x
     sta mus_ptr+1,x
     lda (mus_ptr,x)
 :   pha
@@ -54,11 +66,11 @@ advance:
 .endproc
 
 .proc music_update
-    lda mus_on
-    bne :+
-    rts
-    ; the lead: 25% duty, volume 9 decaying to 3
-:   dec mus_timer+0
+    lda menu
+    beq lead
+    jsr menu_beat
+lead:
+    dec mus_timer
     bne lead_hold
     ldx #0
     jsr fetch_note
@@ -90,7 +102,8 @@ lead_out:
     lda sfx_ptr+1
     bne bass
     lda vol_lead
-    ora #$70
+    ora lead_duty
+    sta pulse_gate
     sta $4000
 
     ; the bass: cut 2 frames before each note so repeats are heard separately
@@ -101,6 +114,7 @@ bass:
     cmp #2
     bne done
     lda #$80
+    sta bass_gate
     sta $4008
 done:
     rts
@@ -110,20 +124,59 @@ bass_new:
     beq bass_rest
     tax
     lda #$FF
+    sta bass_gate
     sta $4008
     lda note_lo-1,x
     sta $400A
     lda note_hi-1,x
     ora #$08
     sta $400B
+    lda menu
+    beq done
+    lda #$B4               ; soft, one octave above the triangle
+    sta $4004
+    lda note_lo-1,x
+    sta $4006
+    lda note_hi-1,x
+    ora #$08
+    sta $4007
     rts
 bass_rest:
     lda #$80
+    sta bass_gate
     sta $4008
     rts
 .endproc
 
-; ---- the song: 8 bars, Am F C G | Am F G E, 16th = 7 frames (about 128 BPM) ----
+; Hiss on the offbeats, backbeat on 2 and 4. Hardware envelope decays.
+.proc menu_beat
+    dec beat_timer
+    beq hit
+    lda beat_timer
+    cmp #6
+    bne done
+    lda #$30
+    sta $4004
+done:
+    rts
+hit:
+    ldx song_id
+    lda tempo-TITLE_SONG,x
+    sta beat_timer
+    lda beat
+    and #7
+    tax
+    inc beat
+    lda #$20
+    sta $400C
+    lda drums,x
+    sta $400E
+    lda #$08
+    sta $400F
+    rts
+.endproc
+
+; ---- Moonlight Mile, from nes-demo: 8 bars, Am F C G | Am F G E, 16th = 7 frames (about 128 BPM) ----
 E8  = 14
 Q4  = 28
 DQ  = 42
@@ -138,7 +191,11 @@ H2  = 56
 .pushseg
 .segment "RODATA"
 song_starts:
-    .addr song_lead, song_bass
+    .addr sunday_lead, sunday_bass, song_lead, song_bass, zigzag_lead, zigzag_bass
+    .addr title_lead, title_bass, driver_lead, driver_bass, track_lead, track_bass
+duty:  .byte $B0,$70,$30,$70,$B0,$70
+tempo: .byte 12,16,13
+drums: .byte 12,2,7,2,12,2,7,3
 song_lead:
     .byte N_A4,Q4, N_C5,E8, N_E5,E8, N_A5,Q4, N_G5,Q4
     .byte N_F5,DQ, N_E5,E8, N_C5,Q4, N_A4,Q4

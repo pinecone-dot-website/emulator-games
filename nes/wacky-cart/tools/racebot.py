@@ -7,7 +7,7 @@ The bot steers like a player (Left/Right, A for gas, B to brake into tight turns
 track's centre line (wp_x/wp_y from tables.inc). Checks: nothing moves before GO, the lap
 counter goes 1, 2, 3, the race finishes with a place (and the leaderboard agrees), the
 opponents are the three drivers not picked and get round too, places change (2+ overtakes
-that hold half a second), and START restarts it. RACE_TAP=n changes how the bot taps through
+that hold half a second), and the finish actions work (retry, next track, picker respectively). RACE_TAP=n changes how the bot taps through
 the menus, and so the random seed. Screenshots of each stage go to OUTDIR.
 """
 import math
@@ -56,7 +56,7 @@ local function shot(tag)
   print("PNG " .. tag .. " " .. (png:gsub(".", function(c) return string.format("%02x", c:byte()) end)))
 end
 local function once(tag) if not shots[tag] then shots[tag] = true; shot(tag) end end
-local restart = 0
+local action = ({{"start", "select", "b"}})[{LEVEL}+1]
 local board, overtakes, stable, since, held = nil, 0, nil, 0, 0
 local drawn = 0
 emu.addMemoryCallback(function(a, v)
@@ -69,6 +69,10 @@ emu.addMemoryCallback(function(a, v)
   end
 end, emu.callbackType.write, 0x4003, 0x400B)
 emu.addEventCallback(function()
+  if log.fin then
+    emu.setInput({{[action] = f >= log.fin + 220 and f < log.fin + 226}}, 0)
+    return
+  end
   if emu.read({L["menu"]}, emu.memType.nesMemory) ~= 0 then   -- title, driver select: tap START
     menu_t = menu_t + 1
     local inp = {{start = (menu_t % {TAP}) < 4}}
@@ -79,12 +83,6 @@ emu.addEventCallback(function()
     return
   end
   local inp = {{}}
-  if restart > 0 then
-    restart = restart - 1
-    if restart < 10 then inp.start = true end
-    emu.setInput(inp, 0)
-    return
-  end
   local px = rd({L["px_hi"]}) + rd({L["px_lo"]}) / 256
   local py = rd({L["py_hi"]}) + rd({L["py_lo"]}) / 256
   local pa = (rd({L["pa_hi"]}) * 256 + rd({L["pa_lo"]})) * 2 * math.pi / 1024
@@ -99,7 +97,7 @@ emu.addEventCallback(function()
   emu.setInput(inp, 0)
 end, emu.eventType.inputPolled)
 emu.addEventCallback(function()
-  if emu.read({L["menu"]}, emu.memType.nesMemory) ~= 0 then return end   -- (from the race)
+  if not log.fin and rd({L["menu"]}) ~= 0 then return end   -- (from the race)
   f = f + 1
   local state, lap, pos = rd({L["race_state"]}), rd({L["lap_d"]}) - {D0}, rd({L["pos_d"]}) - {D0}
   if f == 60 then log.x60 = rd({L["px_hi"]}) * 256 + rd({L["px_lo"]}) end
@@ -136,9 +134,14 @@ emu.addEventCallback(function()
       rd({L["op_drv"]}), rd({L["op_drv"]} + 1), rd({L["op_drv"]} + 2)))
   end
   if log.fin and f == log.fin + 30 then shot("4-finish") end
-  if log.fin and f == log.fin + 200 then shot("5-again"); restart = 30 end
+  if log.fin and f == log.fin + 200 then
+    shot("5-again")
+    if rd({L["panel_shown"]}) ~= {consts["FINISH_PANEL"]} then emu.stop(1) return end
+  end
   if log.fin and f == log.fin + 240 then
-    print(string.format("RESTART state=%d lap=%d", state, lap))
+    shot("6-choice")
+    print(string.format("CHOICE %s menu=%d level=%d state=%d lap=%d song=%d track=%d", action,
+      rd({L["menu"]}), rd({L["level"]}), state, lap, rd({L["song_id"]}), rd({L["tsel"]})))
     emu.stop(0)
   end
   if f > 9000 then print(string.format("TIMEOUT wp=%d lap=%d state=%d", i, lap, state)); emu.stop(1) end
@@ -163,10 +166,15 @@ ok = "state=0 still=true" in seen.get("COUNTDOWN", "")    # still on the grid in
 ok &= laps[:3] == [1, 2, 3] if len(laps) >= 3 else False
 ok &= "FINISH" in seen
 music = int(seen.get("MUSIC", "MUSIC 0").split()[1])
-ok &= music > 100 if LEVEL == 1 else music == 0   # Moonlight Mile has music, Sunday Loop none
+ok &= music > 100  # Each track must sustain the triangle part throughout the race.
 if "LAPS" in seen:   # the opponents got round too: a lap or more each
     ok &= all(int(v) >= 3 for v in seen["LAPS"].split()[1:])
-ok &= "state=0 lap=1" in seen.get("RESTART", "")
+choice = seen.get("CHOICE", "")
+if LEVEL == 2:
+    ok &= "b menu=2 level=2" in choice and "song=5 track=2" in choice
+else:
+    target = 0 if LEVEL == 0 else 2
+    ok &= f"menu=0 level={target} state=0 lap=1 song={target}" in choice
 ok &= int(seen.get("OVERTAKES", "OVERTAKES 0").split()[1]) >= 2   # places change in a race
 b = seen.get("BOARD", "").replace(";", "").replace(",", "").split()
 if b:                # your place on the leaderboard is your place; the opponents are the rest

@@ -8,7 +8,7 @@ all: $(ROM)
 $(B):
 	mkdir -p $(B)
 
-$(B)/tables.inc: tools/gfx.py tools/portraits.py art/kart-sprites.json | $(B)
+$(B)/tables.inc: tools/gfx.py tools/portraits.py tools/title.py art/kart-sprites.json | $(B)
 	python3 tools/gfx.py $(B)
 
 $(B)/chr.bin: $(B)/tables.inc
@@ -30,6 +30,8 @@ shots: $(ROM)
 	  --labels=$(B)/$(NAME).labels --peek=px_hi,py_hi,pa_hi,speed,race_state,pos_d
 
 check: $(ROM)
+	python3 tools/navigation.py $(ROM) $(B)/$(NAME).labels
+	python3 tools/menutest.py $(ROM) $(B)/$(NAME).labels
 	python3 tools/checks.py $(ROM) $(B)/$(NAME).labels
 	CHECK_LEVEL=2 python3 tools/checks.py $(ROM) $(B)/$(NAME).labels
 
