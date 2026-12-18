@@ -94,8 +94,7 @@ LEVELS = [
          start=[(3.5, 9.9), (2.5, 10.7), (3.25, 11.5)], player=(2.5, 12.3),
          oil=[(10.0, 2.4), (22.0, 13.6)],
          # night: a dark blue sky full of stars, a dark road, the barriers in grey and maroon
-         bg=[0x0F, 0x0F, 0x30, 0x0A, 0x0F, 0x01, 0x10, 0x06, 0x0F, 0x2D, 0x10, 0x06, 0x0F, 0x01, 0x30, 0x10],
-         music=True),
+         bg=[0x0F, 0x0F, 0x30, 0x0A, 0x0F, 0x01, 0x10, 0x06, 0x0F, 0x2D, 0x10, 0x06, 0x0F, 0x01, 0x30, 0x10]),
     # (a working name: the theme comes later)
     dict(name="ZIGZAG", desc="MIND THE POINTY BITS",
          # 45-degree legs: three teeth down from the top, two up from the bottom between them
@@ -218,7 +217,7 @@ for nm in ("oil_xl", "oil_xh", "oil_yl", "oil_yh"):
     lv_field(nm, NOIL)
 for nm in ("lv_startx", "lv_starty", "lv_starta"):
     lv_field(nm, 2)                         # the player's start (8.8 cells; heading, 10 bits)
-for nm in ("lv_nsec", "lv_nsecq1", "lv_nsecb", "lv_nwp", "lv_flat", "lv_music", "lv_stars", "lv_codeoff", "lv_map_hi", "lv_sec_hi"):
+for nm in ("lv_nsec", "lv_nsecq1", "lv_nsecb", "lv_nwp", "lv_flat", "lv_stars", "lv_codeoff", "lv_map_hi", "lv_sec_hi"):
     lv_field(nm, 1)
 lv_field("lv_bg", 16)                       # background palettes
 off = 0
@@ -243,7 +242,7 @@ for n, L in enumerate(LEVELS):
     px, py = L["player"]
     blk += [wlo(px), whi(px), wlo(py), whi(py), 768 & 255, 768 >> 8]   # facing north
     nsec = L["nsec"]
-    blk += [nsec, nsec // 4 + 1, nsec - nsec // 4, len(T), int(L.get("flat", False)), int(L.get("music", False)),
+    blk += [nsec, nsec // 4 + 1, nsec - nsec // 4, len(T), int(L.get("flat", False)),
             int(L["sky"] == "stars"), NCODES if L.get("low") else 0,
             ]
     lines.append(f"lv{n}:")

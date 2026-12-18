@@ -23,3 +23,71 @@ for name, tbl in (("note_lo", lo), ("note_hi", hi)):
     for j in range(0, len(tbl), 12):
         print("    .byte " + ",".join(f"${b:02X}" for b in tbl[j:j + 12]))
 print(".popseg")
+
+# Original loops. Each bar holds eight eighth notes. "-" ties the previous
+# note, "." rests. Triangle pitches sound one octave below their pulse names.
+def part(name, bars, eighth):
+    print(name + ":")
+    for bar in bars:
+        notes = bar.split()
+        assert len(notes) == 8 and notes[0] != "-", (name, bar)
+        events = []
+        for n in notes:
+            if n == "-":
+                events[-1] += eighth
+            else:
+                events.extend(["0" if n == "." else "N_" + n, eighth])
+        print("    .byte " + ",".join(map(str, events)))
+    print("    .byte $FF")
+
+
+def tune(name, eighth, chords, melody, bass):
+    assert len(melody) == len(chords) == 8
+    part(name + "_lead", melody, eighth)
+    part(name + "_bass", [bass.format(*c.split()) for c in chords], eighth)
+
+
+print('.pushseg\n.segment "RODATA"')
+# Pink slip fanfare. Two answering phrases, then a turnaround into the pickup.
+tune("title", 12, ["C3 G3 C4", "A2 E3 A3", "F2 C3 F3", "G2 D3 G3"] * 2, [
+    "C5 . E5 G5 - . G5 A5", "C6 - B5 A5 E5 - . G5",
+    "A5 . G5 F5 - C5 D5 F5", "G5 - . D5 G5 A5 B5 .",
+    "C6 . G5 E5 G5 - E5 C5", "A4 C5 E5 A5 - B5 C6 .",
+    "A5 - G5 F5 A5 G5 F5 D5", "G5 - D5 B4 G4 . A4 B4",
+], "{0} - {1} {2} . {1} {0} {1}")
+
+# Driver cards. Leave holes for the cursor chirps.
+tune("driver", 16, ["D3 A3 D4", "G2 D3 G3", "C3 G3 C4", "A2 E3 A3"] * 2, [
+    ". F5 A5 . D5 - . C5", "B4 - . D5 G5 . F5 D5",
+    ". E5 G5 . C5 - D5 E5", "A4 . C5 E5 - . . A4",
+    "D5 . F5 A5 . C6 A5 .", "B5 - A5 G5 D5 . B4 .",
+    "C5 E5 . G5 - E5 D5 C5", "A4 - . E5 CS5 - . A4",
+], "{0} . {2} {1} - . {0} .")
+
+# Route cards. Rising fourths over a short pedal rhythm.
+tune("track", 13, ["E3 B3 E4", "E3 B3 E4", "C3 G3 C4", "D3 A3 D4",
+                   "E3 B3 E4", "G2 D3 G3", "C3 G3 C4", "B2 FS3 B3"], [
+    "B4 E5 . G5 B5 - . G5", "FS5 - E5 . B4 D5 E5 .",
+    "G4 C5 . E5 G5 . E5 C5", "A4 D5 . FS5 A5 - B5 .",
+    "E5 G5 B5 . E6 - B5 G5", "D5 G5 . B5 A5 G5 D5 .",
+    "C5 . E5 G5 - A5 G5 E5", "FS5 . DS5 B4 - . B4 DS5",
+], "{0} {0} . {1} {2} . {1} .")
+
+# Sunday Loop. Country bounce and a walking bass.
+tune("sunday", 14, ["G2 D3 G3", "C3 G3 C4", "G2 D3 G3", "D3 A3 D4",
+                    "G2 D3 G3", "C3 G3 C4", "D3 A3 D4", "G2 D3 G3"], [
+    "G4 B4 D5 - E5 D5 . B4", "C5 E5 G5 A5 - G5 E5 C5",
+    "D5 . B4 G4 B4 D5 G5 -", "FS5 A5 D5 - . C5 B4 A4",
+    "G4 B4 D5 G5 - A5 B5 G5", "E5 . C5 E5 G5 - A5 G5",
+    "FS5 E5 D5 A4 D5 FS5 A5 .", "G5 - D5 B4 G4 - . D4",
+], "{0} - {1} . {2} - {1} {0}")
+
+# Zigzag. A three-three-two accent pattern against the diagonal turns.
+tune("zigzag", 11, ["D3 A3 D4", "AS2 F3 AS3", "C3 G3 C4", "A2 E3 A3",
+                    "D3 A3 D4", "F2 C3 F3", "G2 D3 G3", "A2 E3 A3"], [
+    "D5 A4 . F5 A4 . A5 G5", "F5 D5 . AS5 F5 . D5 F5",
+    "G5 C5 . E5 G4 . C5 D5", "E5 - CS5 A4 . A5 G5 E5",
+    "D5 A5 . F5 C6 . D6 C6", "A5 F5 . C6 A5 . F5 E5",
+    "D5 G5 AS5 A5 G5 F5 D5 .", "CS5 E5 A5 . E5 CS5 A4 CS5",
+], "{0} . {2} {0} . {1} {2} {1}")
+print(".popseg")

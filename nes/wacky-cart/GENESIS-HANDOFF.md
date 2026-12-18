@@ -1,0 +1,19 @@
+# Wacky Cart NES changes for the Genesis port
+
+The NES branch starts at `33fd6ff`. This log describes player-visible behaviour and the source files to consult when bringing the changes to Genesis. The Genesis project is unchanged.
+
+## Soundtrack
+
+| Scene | Music | Eighth note at 60 Hz |
+| --- | --- | --- |
+| Title | Pink Slip, a rising fanfare with an answering phrase | 12 frames |
+| Driver select | Syncopated melody with gaps for the cursor | 16 frames |
+| Track select | Rising fourths over repeated bass notes | 13 frames |
+| Sunday Loop | Country bounce in G | 14 frames |
+| Moonlight Mile | Keep the existing A minor theme | 14 frames |
+| Zigzag | D minor with a 3+3+2 rhythm | 11 frames |
+
+- The new parts are in `tools/notes.py` and the existing Moonlight Mile parts are in `src/music.s`. All loop after eight bars. In the Python score a dash sustains a note and a dot rests. The bass sounds an octave below the written pitch on the NES.
+- Start the associated piece on entry. Keep a steady beat independent of rendering speed. Menus add a quiet octave doubling and short percussion. Leave space for engine, skids, countdown and lap sounds in races.
+- NES effects temporarily take the melody channel. Genesis can keep the voices separate. Preserve the audible priority of feedback over music.
+- Reference checks are `make check` for the menus and `make play` for complete races. Screen compression is specific to the NES cartridge.

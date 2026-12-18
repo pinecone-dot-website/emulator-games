@@ -190,7 +190,11 @@ rng:         .res 1        ; random numbers (rand); never 0
 lb_hold:     .res 1        ; drawn frames the leaderboard has differed from what's shown
 twinkle_t:   .res 1        ; ticks to the night sky's next twinkle
 mus_timer:   .res 4        ; frames left of each part's note
-mus_on:      .res 1        ; the track has music
+song_id:     .res 1        ; race songs 0-2, menu songs 3-5
+mus_loop:    .res 4
+lead_duty:   .res 1
+beat:        .res 1
+beat_timer:  .res 1
 vol_lead:    .res 1        ; the lead's volume as it decays
 sky_rep:     .res 1        ; the sky's scroll: which time round its strip (0-2)
 moon_shown:  .res 1        ; the moon's tiles are in the nametable
@@ -642,6 +646,8 @@ done:
 
 ; The title: the name, a kart, PRESS START blinking (background palette 1's colour 2)
 .proc title_screen
+    lda #TITLE_SONG
+    jsr music_start
     lda #<title_nt
     sta src
     lda #>title_nt
@@ -688,6 +694,8 @@ loop:
 ; Driver select: Left/Right move the cursor along the four cards, A or START picks: Dusty, Jeff,
 ; Kip or Bonnie. (A card whose driver isn't ready, drv_ready 0, just says so.)
 .proc select_screen
+    lda #DRIVER_SONG
+    jsr music_start
     lda #<select_nt
     sta src
     lda #>select_nt
@@ -763,6 +771,8 @@ moved:
 
 ; Track select: Left/Right between the tracks, A or START races there (level = the choice)
 .proc track_screen
+    lda #TRACK_SONG
+    jsr music_start
     lda #<track_nt
     sta src
     lda #>track_nt
@@ -938,6 +948,7 @@ moved:
     sta race_state
     sta count_t
     sta bump_t
+    lda level
     jsr music_start
     ldx #NUM_OP - 1
 :   lda op_xl,x

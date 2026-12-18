@@ -163,7 +163,7 @@ ok = "state=0 still=true" in seen.get("COUNTDOWN", "")    # still on the grid in
 ok &= laps[:3] == [1, 2, 3] if len(laps) >= 3 else False
 ok &= "FINISH" in seen
 music = int(seen.get("MUSIC", "MUSIC 0").split()[1])
-ok &= music > 100 if LEVEL == 1 else music == 0   # Moonlight Mile has music, Sunday Loop none
+ok &= music > 100  # Each track must sustain the triangle part throughout the race.
 if "LAPS" in seen:   # the opponents got round too: a lap or more each
     ok &= all(int(v) >= 3 for v in seen["LAPS"].split()[1:])
 ok &= "state=0 lap=1" in seen.get("RESTART", "")
