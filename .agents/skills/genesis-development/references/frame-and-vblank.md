@@ -49,6 +49,11 @@ Uses: change H-scroll mode or VSRAM per line (water ripples, perspective floors)
 - Changing register values mid-line shows a glitch on that line; writes must land in H-blank. Status bit 2 tells you when you are in H-blank.
 - **You change the next line, not this one.** The H-interrupt fires just before H-blank, and the VDP fetches the next line's settings in about 36 clocks, so writes in the handler affect the line after the one that triggered it (Sega manual §2.3).  Measure where a split actually lands (MAME debugger, or `debugging.md`) rather than counting by hand.
 - Long-running raster effects compete with DMA in V-blank: avoid enabling the H-interrupt over V-blank lines.
+- **A write to register 10 takes effect at the next reload**, which happens when the counter expires, before your handler runs: a value written in handler k sets the gap between interrupts k+1 and k+2. For irregular splits make the first two gaps equal, add a dummy split, or use a fixed interval and skip work in the table.
+- **Timing (H40):** the interrupt is asserted about 16 pixels before the end of the visible line; H-blank lasts about 92 68000 cycles; the next line's pixels start about 141 cycles after the interrupt, less the 44-cycle exception and the instruction in flight (up to ~160 for `divs`).
+- **CRAM dots:** a CRAM write during display shows as a one-pixel dot at the beam. MAME and Genesis Plus GX don't show them; BlastEm does. To grade only the backdrop, write register 7 (`$87xx`, colour index) instead: no CRAM write, no dot (Road Rash).
+- **Cheap per-line colour:** reserve two address registers (`-ffixed-a4 -ffixed-a5`) so the handler is `move.l (a4)+,(a5)` / `move.w (a4)+,-4(a5)` / `rte`, about 100 cycles. Every second line costs about 11% of the CPU. Point `a4` at a precomputed program in ROM from VInt. Details and measurements: `z80-sound-and-raster.md`.
+- **Mask the H-interrupt (SR `$2400`) while the main program writes multi-word VDP commands or DMA setups:** a handler that writes the control port between the two words of a command corrupts it. Save and restore SR rather than forcing `$2000`, or interrupts come on too early during boot.
 
 ## Reading the H/V counter
 

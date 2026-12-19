@@ -27,6 +27,7 @@ If the user has not said which, ask once. For "I just want to explore", recommen
 | `references/sound.md`            | PSG and YM2612 registers, Z80 bus requests, sound drivers (XGM, Echo), trackers                                                                                       |
 | `references/sgdk.md`             | Working in SGDK: project layout, build, rescomp `.res` resources, sprites, maps, input, sound, common APIs                                                            |
 | `references/debugging.md`        | Black screen, garbage tiles, a crash or freeze, address errors; the MAME runner and debugger; BlastEm                                                                 |
+| `references/z80-sound-and-raster.md` | Writing a Z80 driver or DAC sample playback, sharing the YM2612, the Z80/DMA erratum, per-line colour or H-interrupt timing, CRAM dots, line scroll; source-cited, with measurements |
 | `references/sega-manual.md`      | What Sega's own Genesis manual (Technical Overview + Sound Software Manual) covers, where its facts went, and its errors (YM2612 operator order, PAL line count, ...) |
 | `references/sources.md`          | Finding the right document or forum thread for anything not covered here                                                                                              |
 
@@ -42,6 +43,9 @@ If the user has not said which, ask once. For "I just want to explore", recommen
 8. **Request the Z80 bus before touching Z80 space or the YM2612 from the 68000.** Write `$0100` to `$A11100`, wait until bit 0 of `$A11100` reads 0, do the access, then write `$0000`. Holding the bus too long stalls the sound driver.
 9. **Registers you don't initialise are random on hardware.** Emulators often zero them. Set all 24 VDP registers, clear VRAM, CRAM and VSRAM, and zero your RAM variables at boot.
 10. **Test in more than one emulator, and an accurate one.** MAME (headless, used here) and BlastEm or Genesis Plus GX are good; old Gens/Kega Fusion forgive bugs that real hardware punishes.
+
+11. **In C, `int` maths is 32-bit and calls libgcc.** `int * int`, `int / int` and `%` on the 68000 become `__mulsi3`/`__divsi3` calls; use `s16`/`u16` operands and inline `muls.w`/`divs.w`/`divu.w` (quotient must fit 16 bits) in hot code. Check `objdump -d` for `jsr __` in loops.
+12. **gcc can emit `move (An)+,d(An,Xn)`.** The 68000 forms the destination after the source's post-increment, so a byte copy written as `dst[i]=src[i]` (or two pointers that gcc rewrites as base + offset) lands one address high. Seen with gcc 16.2 copying into Z80 RAM. Copy with a small inline-asm `move.b (a0)+,(a1)+` / `dbra` loop and grep the disassembly for `%aN@+,%aN@(` in the build.
 
 ## Workflow
 

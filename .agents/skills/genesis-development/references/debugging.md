@@ -62,6 +62,13 @@ Not installed here. Its debugger (start with `-d`) understands 68000 and Z80, ha
 - An exception handler that draws the vector number, PC and status register as hex text on plane A is worth writing once a project grows; SGDK has one built in (it shows a crash screen with the registers).
 - Bisect with `bra .`.
 
+## Finding where the frame goes
+
+- **Ablation first:** build variants with one phase disabled and compare frames rendered per second over a fixed run. Frame rates are quantised (60, 30, 20 fps), so "no change" can hide a 30% saving; also time single phases.
+- **Single-phase timing:** wait for a new frame, spin until the V counter (`$C00008` high byte) reads 0, run the function, then read the counter and the frame delta. The counter jumps during V-blank (NTSC goes to `$EA` then `$E5`), so only trust readings inside the visible area. A profiler that does `u32 * 262` calls `__mulsi3` itself; use `mulu.w`.
+- **Instruction trace:** start MAME with `-debug -debugger none -debugscript file` (the file can just say `g`) and, from an `-autoboot_script` Lua frame callback, run `manager.machine.debugger:command('trace out.log,maincpu,noloop')` and later `trace off`. Bucket the PCs with `m68k-elf-addr2line -f -e game.elf` to get a per-function or per-line histogram; inlined code shows under its source line. Remember the spin loop waiting for V-blank will top the list.
+- **Calibrate:** time a `dbra` loop of known length with interrupts on and off to see the interrupt overhead.
+
 ## Build sanity
 
 - `m68k-elf-objdump -d game.elf | less` to read what was actually assembled.

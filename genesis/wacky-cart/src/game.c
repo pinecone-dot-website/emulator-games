@@ -1,4 +1,5 @@
-/* Wacky Cart: freestanding 68000 game; all VDP transfers occur at vblank. */
+/* Wacky Cart: freestanding 68000 game. VDP transfers occur at vblank, except bank loads,
+   which run with the display off. a4/a5 are reserved for the H-interrupt (see start.S). */
 typedef unsigned char u8;
 typedef unsigned short u16;
 typedef signed short s16;
@@ -20,6 +21,10 @@ typedef signed long s32;
 #define START 128
 #define SAT 0xd800
 #define PLANE 0xc000
+#define PLANE_B 0xe000
+#define HSCROLL 0xd000
+#define LINE3 0x6000
+#define FLOOR_TILE (1|LINE3)
 volatile u32 frame_count;
 u32 ticks, rendered, race_time, best_time[3];
 u16 new_best, hz, lap_notice, lap, steering;
@@ -33,16 +38,34 @@ struct Racer racers[4];
 u16 screen[64*32], sprites[80*4], depths[40];
 u16 sprite_count, road_phase, on_oil, slide_heading;
 volatile u16 held, edges;
-u16 sky[7*64], sky_shown, sky_upload; /* shown sky + 1; no .data section */
 #define MOON_ANGLE 200
+#define SUN_ANGLE 96
 /* The closest kart size streams into per-rival slots in the unused window name table. */
 #define BIG_VRAM 0xf000
 #define BIG_TILE (BIG_VRAM/32)
 u16 big_shown[3], big_upload[3]; /* driver*5+view+1 shown/queued per slot; 0 = none */
+/* Pattern bank in VRAM: 0 none yet, 1 title, 2 menus, 3 race; scenery holds track+1. */
+u16 bank, scenery;
+/* H-interrupt program: VInt loads a4 from hint_table, a ROM list of (CRAM command,
+   colour) events, one every second line (start.S). */
+const u16 *hint_table;
+u16 raster_mode;            /* 0 off (title), 1 menus, 2+track racing */
+volatile u16 floor_phase;
+u16 menu_scroll, cloud_drift;
 static const char *const names[]={"DUSTY RHINESTONE","JEFF","KIP","BONNIE BRUISER"};
 static const char *const bios[]={"THE RHINESTONE COWBOY","JUST A REGULAR SKELETON","TINY. FAST. ANGRY.","NO BRAKES. NO PROBLEM."};
 extern void enable_interrupts(void);
 static int absn(int n){return n<0?-n:n;}
+/* 68000 hardware multiply/divide; gcc otherwise calls libgcc for int arithmetic. */
+static inline s32 muls(s16 a,s16 b){s32 r=a;__asm__("muls.w %1,%0":"+d"(r):"dmi"(b));return r;}
+static inline u32 mulu(u16 a,u16 b){u32 r=a;__asm__("mulu.w %1,%0":"+d"(r):"dmi"(b));return r;}
+static inline s16 divs(s32 n,s16 d){__asm__("divs.w %1,%0":"+d"(n):"dmi"(d));return (s16)n;}
+static inline u16 divu(u32 n,u16 d){__asm__("divu.w %1,%0":"+d"(n):"dmi"(d));return (u16)n;}
+static inline u16 modu(u32 n,u16 d){__asm__("divu.w %1,%0\n\tswap %0":"+d"(n):"dmi"(d));return (u16)n;}
+/* Mask the H-interrupt (level 4) while the main program owns the VDP control port. */
+static u16 saved_sr;
+static inline void vdp_lock(void){u16 sr;__asm__ volatile("move.w %%sr,%0\n\tori.w #0x0400,%%sr":"=d"(sr)::"memory");saved_sr=sr;}
+static inline void vdp_unlock(void){u16 sr=saved_sr;__asm__ volatile("move.w %0,%%sr"::"d"(sr):"memory");}
 #include "audio.h"
 static int clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
 static u32 vram(u16 a){return 0x40000000UL|((u32)(a&0x3fff)<<16)|(a>>14);}
@@ -55,7 +78,15 @@ static void transfer(const void *src,u32 dest,u16 words){
     volatile u16 low=command;
     CTRL=command>>16;CTRL=low;
 }
+/* VRAM DMA from anywhere in the 4 MB cartridge: a source may not cross a 128 KB
+   boundary, so split the transfer there. */
 static void dma(const void *src,u16 addr,u16 words){
+    u32 s=(u32)src;
+    u32 room=(0x20000-(s&0x1ffff))>>1;
+    if(words>room){
+        transfer(src,vram(addr),room);
+        src=(const u8 *)src+room*2;addr+=room*2;words-=room;
+    }
     transfer(src,vram(addr),words);
 }
 static u16 colours[64];
@@ -70,46 +101,75 @@ static void palette(void){
         }
         return;
     }
-    u16 pal[16]={0x0000,0x0e84,0x0666,0x0eee,0x002e,0x0028,0x0aaa,0x0222,0x0444,0x0eca,0x06e6,0x006e,0x0a4e,0x0e84,0x00ee,0x0eee};
-    if(track_id==1 && state>=3){pal[1]=0x0420;pal[2]=0x0222;pal[3]=0xaaa;pal[4]=0x006;pal[5]=0x204;pal[6]=0x666;pal[8]=0x0442;pal[9]=0x0624;}
-    for(int p=0;p<4;p++)for(int c=0;c<16;c++){
-        u16 v=pal[c];
-        /* Driver select: lines 1-2 hold the faces, line 3 the selected driver's colours. */
-        if(p)v=state==1&&p<3?face_palettes[p-1][c]:driver_palettes[state<3?driver:(driver+p)%4][c];
-        if(state==1&&p==3&&c==7)v=0x222; /* dark ink behind the selected name */
-        /* Moonlight Mile's twinkling stars: index 4 of lines 1-3, out of phase. */
-        if(p&&c==4&&track_id==1&&state>=3){
+    for(int c=0;c<16;c++)colours[c]=race_line0[c];
+    if(state>=3){
+        for(int c=0;c<16;c++){colours[16+c]=kart_lines[0][c];colours[32+c]=kart_lines[1][c];colours[48+c]=track_line3[track_id][c];}
+        colours[2]=DASH_TOP_COLOUR;
+        /* Moonlight Mile's twinkling stars: spare entries 14-15 of lines 1-2, out of phase. */
+        if(track_id==1){
             static const u16 twinkle[8]={0x0222,0x0444,0x0888,0x0ccc,0x0eee,0x0ccc,0x0888,0x0444};
-            v=twinkle[((ticks>>3)+p*3)&7];
+            for(int k=0;k<4;k++)colours[16+(k>>1)*16+14+(k&1)]=twinkle[((ticks>>3)+k*3)&7];
         }
-        colours[p*16+c]=v;
+        return;
     }
+    /* Driver select: lines 1-2 hold the faces, line 3 the selected driver's colours. */
+    for(int p=1;p<4;p++)for(int c=0;c<16;c++)
+        colours[p*16+c]=state==1&&p<3?face_palettes[p-1][c]:driver_palettes[driver][c];
 }
-/* Title and racing share the pattern area. Only change banks with display off. */
-static void patterns(int title){
-    REG32(0xc00004)=vram(0);
-    if(title){
-        for(unsigned i=0;i<sizeof title_tiles/4;i++)REG32(0xc00000)=title_tiles[i];
-        dma(city_map,0xe000,64*28);
-    }else{
-        for(int i=0;i<TILE_COUNT*8;i++)REG32(0xc00000)=tile_data[i];
-        for(int i=0;i<768;i++)REG32(0xc00000)=preview_tiles[i];
-        REG32(0xc00004)=vram(0xe000);
-        for(int i=0;i<64*14;i++)REG32(0xc00000)=0;
+/* Called from VInt before the first visible line: advance the road stripes at the
+   display rate, independent of how fast the world is drawn, and pick the program. */
+void raster_vint(void){
+    if(raster_mode<2){hint_table=raster_menu;return;}
+    if(state==3&&!paused&&!countdown)floor_phase+=speed;
+    hint_table=raster_rom[raster_mode-2][floor_phase&255];
+}
+static void fill_vram(u16 addr,u16 words,u16 value){
+    REG32(0xc00004)=vram(addr);
+    for(u16 i=0;i<words;i++)DATA=value;
+}
+/* Load a pattern bank and its plane B with the display off. */
+static void load_bank(u16 want){
+    vdp_lock();
+    CTRL=0x8134;
+    if(want!=bank){
+        if(want==1){
+            dma(title_tiles,0,sizeof title_tiles/2);
+            dma(city_map,PLANE_B,64*28);
+        }else if(want==2){
+            dma(menu_tiles,0,MENU_TILE_COUNT*16);
+            /* Plane B: a 2x2-tile chequer over the raster gradient, scrolled diagonally. */
+            REG32(0xc00004)=vram(PLANE_B);
+            for(int y=0;y<32;y++)for(int x=0;x<64;x++)DATA=y<3||(y>=25&&y<28)?1:PATTERN_TILE+(y&1)*2+(x&1);
+        }else{
+            dma(race_tiles,0,RACE_TILE_COUNT*16);
+            fill_vram(PLANE_B,64*32,0);
+            scenery=0;
+        }
+        bank=want;
+        for(int k=0;k<3;k++)big_shown[k]=0;
     }
+    if(want==3&&scenery!=track_id+1){
+        const u16 (*runs)[3]=scenery_runs[track_id];
+        for(int r=0;r<4&&runs[r][2];r++)dma(scenery_tiles[track_id]+runs[r][1]*8,runs[r][0]*32,runs[r][2]*16);
+        dma(scenery_map[track_id],PLANE_B+5*128,7*64);
+        scenery=track_id+1;
+    }
+    vdp_unlock();
 }
 static void init_video(void){
-    static const u16 regs[]={0x8004,0x8114,0x8230,0x833c,0x8407,0x856c,0x8600,0x8700,0x8800,0x8900,0x8aff,0x8b00,0x8c81,0x8d34,0x8e00,0x8f02,0x9001,0x9100,0x9200,0x9300,0x9400,0x9500,0x9600,0x9700};
+    /* H40, H-interrupt every second line (enabled per scene in register 0),
+       per-cell horizontal scroll, planes 64x32. */
+    static const u16 regs[]={0x8004,0x8134,0x8230,0x833c,0x8407,0x856c,0x8600,0x8700,0x8800,0x8900,0x8a01,0x8b02,0x8c81,0x8d34,0x8e00,0x8f02,0x9001,0x9100,0x9200,0x9300,0x9400,0x9500,0x9600,0x9700};
     (void)CTRL;
     for(int i=0;i<24;i++)CTRL=regs[i];
     REG32(0xc00004)=vram(0);for(int i=0;i<16384;i++)REG32(0xc00000)=0;
     REG32(0xc00004)=0x40000010UL;for(int i=0;i<40;i++)DATA=0;
-    patterns(1);
+    load_bank(1);
     palette();
     transfer(colours,0xc0000000UL,64);
     init_audio();
     REG8(0xa10009)=0x40;
-    CTRL=0x8134;enable_interrupts();
+    CTRL=0x8174;enable_interrupts();
 }
 static u16 read_pad(void){
     REG8(0xa10003)=0x40;__asm__ volatile("nop\n\tnop");
@@ -133,15 +193,19 @@ static u16 take_buttons(void){
     enable_interrupts();
     return pressed;
 }
-static void fill(int x,int y,int w,int h,u16 t){for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)screen[j*64+i]=t;}
-static void text(int x,int y,const char *s){while(*s && x<40){screen[y*64+x++]=16+(*s++-32);}}
-static void center(int y,const char *s){int n=0;while(s[n])n++;text((40-n)/2,y,s);}
-static void digit(int x,int y,int n){screen[y*64+x]=16+'0'-32+n;}
+static u16 text_attr;   /* OR-ed into text: priority and palette line */
+static void fill(int x,int y,int w,int h,u16 t){
+    u16 *row=&screen[(y<<6)+x];
+    for(int j=0;j<h;j++,row+=64)for(int i=0;i<w;i++)row[i]=t;
+}
+static void text(int x,int y,const char *s){u16 *o=&screen[(y<<6)+x];while(*s && x++<40)*o++=(16+(*s++-32))|text_attr;}
+static void center(int y,const char *s){int n=0;while(s[n])n++;text((40-n)>>1,y,s);}
+static void digit(int x,int y,int n){screen[(y<<6)+x]=(16+'0'-32+n)|text_attr;}
 static void sprite(int x,int y,int cols,int rows,int tile,int pal){
     if(sprite_count>=79||x<=-cols*8||x>=320||y<=-rows*8||y>=224)return;
-    int i=sprite_count++*4;
-    sprites[i]=y+128;sprites[i+1]=((cols-1)<<10)|((rows-1)<<8)|sprite_count;
-    sprites[i+2]=(state<3?0x8000:0)|(pal<<13)|tile;sprites[i+3]=x+128;
+    u16 *s=&sprites[sprite_count++<<2];
+    s[0]=y+128;s[1]=((cols-1)<<10)|((rows-1)<<8)|sprite_count;
+    s[2]=(state<3?0x8000:0)|(pal<<13)|tile;s[3]=x+128;
 }
 static void finish_sprites(void){
     if(sprite_count)sprites[(sprite_count-1)*4+1]&=0xff00;
@@ -156,10 +220,11 @@ static void card(int i){
     for(int k=6;k<14;k++){screen[k*64+x0]=f+2;screen[k*64+x0+9]=(f+2)|0x0800;}
     for(int t=0;t<64;t++)screen[(6+t/8)*64+x0+1+t%8]=face_map[i][t];
     while(labels[i][n])n++;
-    int x=x0+(10-n)/2;text(x,16,labels[i]);
-    if(on)for(int k=0;k<n;k++)screen[16*64+x+k]|=3<<13;
+    int x=x0+(10-n)/2;
+    if(on)text_attr=3<<13;
+    text(x,16,labels[i]);
+    text_attr=0;
 }
-static void preview(int x,int y){for(int r=0;r<4;r++)for(int c=0;c<8;c++)screen[(y+r)*64+x+c]=preview_base[track_id]+r*8+c;}
 static int solid(int x,int y){
     if(x<0||y<0||x>=8192||y>=4096)return 1;
     int c=tracks[track_id].map[(y>>8)*32+(x>>8)];
@@ -268,10 +333,12 @@ static void race_tick(void){
         }
     }
 }
+
 /* Keep times as raw display ticks, converting only when drawing the HUD. */
 static void timer(int x,int y,u32 duration){
-    u32 seconds=duration/hz;
-    int minutes=(seconds/60)%100,sec=seconds%60,cs=(duration%hz)*100/hz;
+    if(duration>359999UL)duration=359999UL;
+    u16 seconds=divu(duration,hz),frac=modu(duration,hz);
+    u16 minutes=divu(seconds,60),sec=seconds-minutes*60,cs=divu(mulu(frac,100),hz);
     text(x,y,"00:00.00");
     digit(x,y,minutes/10);digit(x+1,y,minutes%10);
     digit(x+3,y,sec/10);digit(x+4,y,sec%10);
@@ -282,11 +349,13 @@ static void menu(void){
         for(int y=0;y<28;y++)for(int x=0;x<40;x++)screen[y*64+x]=title_map[y*40+x];
         return;
     }
-    fill(0,0,40,28,7);fill(0,0,40,2,0);fill(0,26,40,2,0);
-    for(int x=0;x<40;x++){screen[3*64+x]=CHECK_TILE;screen[24*64+x]=CHECK_TILE;}
+    /* Clear middle over the moving chequer; black bars with flag bands top and bottom. */
+    fill(0,0,40,3,1);fill(0,3,40,21,0);fill(0,25,40,3,1);
+    fill(0,3,40,1,CHECK_TILE);fill(0,24,40,1,CHECK_TILE);
     if(state==1){
         center(1,"CHOOSE YOUR DRIVER");for(int i=0;i<4;i++)card(i);
-        center(18,names[driver]);center(20,bios[driver]);
+        text_attr=3<<13;center(18,names[driver]);text_attr=0;
+        center(20,bios[driver]);
         center(22,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO CONTINUE");
     }else{
         center(1,"CHOOSE YOUR TRACK");
@@ -295,7 +364,7 @@ static void menu(void){
             int f=i==track_id?FRAME_ON:FRAME_OFF;
             for(int k=0;k<8;k++){
                 screen[7*64+x+k]=f+1;screen[12*64+x+k]=(f+1)|0x1000;
-                for(int r=0;r<4;r++)screen[(8+r)*64+x+k]=preview_base[i]+r*8+k;
+                for(int r=0;r<4;r++)screen[(8+r)*64+x+k]=preview_menu[i]+r*8+k;
             }
             for(int r=8;r<12;r++){
                 screen[r*64+x-1]=f+2;screen[r*64+x+8]=(f+2)|0x0800;
@@ -310,79 +379,131 @@ static void menu(void){
         center(22,"LEFT / RIGHT TO CHOOSE");center(26,"A OR START TO RACE   B DRIVERS");
     }
 }
-/* 40 eight-pixel rays. Prebuilt edge tiles retain pixel-accurate wall heights. */
-static void column(int col,int h,int wall,int post){
-    int top=96-(track_id==2?0:h/4),bottom=96+h;
-    int y=40;
+/* One eight-pixel column of plane A, rows 5-23 (lines 40-191), copied from the
+   precomputed column for this horizon style, wall variant (8 = post) and height. */
+static void column(int col,int h,int variant){
+    const u16 *src=column_words[track_id==2][variant][h];
     u16 *out=&screen[5*64+col];
-    while(y+8<=top){*out=0;out+=64;y+=8;}
-    if(y<top){
-        *out=(post?POST:EDGE_BASE+(wall-3)*16)+(top-y);
-        out+=64;y+=8;
-    }
-    while(y+8<=bottom){*out=post?POST:wall;out+=64;y+=8;}
-    if(y<bottom){
-        *out=(post?POST+7:EDGE_BASE+(wall-3)*16+8)+(bottom-y);
-        out+=64;y+=8;
-    }
-    while(y<192){
-        *out=y>=136&&(((y>>3)-(road_phase>>6))&3)==0?ROAD_TILE:2;
-        out+=64;y+=8;
-    }
+    #define ROW(r) out[(r)*64]=src[r];
+    ROW(0)ROW(1)ROW(2)ROW(3)ROW(4)ROW(5)ROW(6)ROW(7)ROW(8)ROW(9)
+    ROW(10)ROW(11)ROW(12)ROW(13)ROW(14)ROW(15)ROW(16)ROW(17)ROW(18)
+    #undef ROW
+}
+/* March one ray through empty cells: ~60 cycles a step against ~200 for the C loop.
+   Stops on the first non-empty cell (walls 1-2, diagonals 3+) or at 2048 (8 cells).
+   tx/ty are unsigned: they stay below 2048 + 32767. Track borders are solid, so the
+   map pointer never leaves the map. */
+struct Ray { const u8 *m; u16 tx,ty,ix,iy; s16 sx,sy; u16 entry,side; };
+static u8 march(struct Ray *r){
+    const u8 *m=r->m;
+    u16 tx=r->tx,ty=r->ty,ix=r->ix,iy=r->iy,entry=r->entry,side=r->side;
+    s32 sx=r->sx,sy=r->sy;
+    u8 cell;
+    __asm__ volatile(
+        "1:  move.b (%[m]),%[cell]\n"
+        "    bne.s 4f\n"
+        "    cmp.w %[ty],%[tx]\n"
+        "    bcc.s 2f\n"
+        "    move.w %[tx],%[en]\n"
+        "    add.w %[ix],%[tx]\n"
+        "    adda.w %[sx],%[m]\n"
+        "    clr.w %[sd]\n"
+        "    bra.s 3f\n"
+        "2:  move.w %[ty],%[en]\n"
+        "    add.w %[iy],%[ty]\n"
+        "    adda.w %[sy],%[m]\n"
+        "    moveq #1,%[sd]\n"
+        "3:  cmp.w #2048,%[en]\n"
+        "    bcs.s 1b\n"
+        "    moveq #0,%[cell]\n"
+        "4:\n"
+        : [cell]"=&d"(cell),[m]"+a"(m),[tx]"+d"(tx),[ty]"+d"(ty),[en]"+d"(entry),[sd]"+d"(side)
+        : [ix]"d"(ix),[iy]"d"(iy),[sx]"a"(sx),[sy]"a"(sy)
+        : "cc");
+    r->m=m;r->tx=tx;r->ty=ty;r->entry=entry;r->side=side;
+    return cell;
 }
 static void draw_world(void){
-    struct Racer *p=&racers[0];
-    int prev_h=0,prev_wall=3,prev_post=0;
+    const u8 *map=tracks[track_id].map;
+    s16 px=racers[0].x,py=racers[0].y;
+    u16 fx=px&255,fy=py&255;
+    const u8 *start=map+(py>>8)*32+(px>>8);
+    int prev_h=0,prev_post=0,prev_variant=0;
+    struct Ray r;
     for(int col=0;col<40;col++){
-        int a=(heading+ray_offsets[col])&255;
-        int dx=sine[(a+64)&255],dy=sine[a];
-        int cx=p->x>>8,cy=p->y>>8;
-        int stepx=dx<0?-1:1,stepy=dy<0?-1:1;
-        int ix=reciprocal[absn(dx)],iy=reciprocal[absn(dy)];
-        int tx=dx?((s32)(s16)(dx<0?(p->x&255):256-(p->x&255))*(s16)ix)>>8:32767;
-        int ty=dy?((s32)(s16)(dy<0?(p->y&255):256-(p->y&255))*(s16)iy)>>8:32767;
-        int dist=2048,hit=0,entry=0,cell=0;
-        for(int step=0;step<24;step++){
-            if(cx<0||cy<0||cx>=32||cy>=16)break;
-            int leave=tx<ty?tx:ty;
-            cell=tracks[track_id].map[cy*32+cx];
-            if(cell && cell<3){dist=entry;hit=1;break;}
-            if(cell>=3){
-                int kind=(cell-3)>>1;
-                int u=p->x-cx*256,v=p->y-cy*256;
-                int ex=u+(((s32)(s16)dx*(s16)(entry+1))>>8);
-                int ey=v+(((s32)(s16)dy*(s16)(entry+1))>>8);
-                int inside=kind==0?ex+ey<256:kind==1?ex+ey>256:kind==2?ex>ey:ex<ey;
-                if(inside){dist=entry;hit=1;break;}
-                int denom=kind<2?dx+dy:dx-dy;
-                int numer=kind<2?256-u-v:v-u;
-                if(denom){
-                    int t=(numer*256)/denom;
-                    if(t>=entry&&t<leave){dist=t;hit=1;break;}
-                }
+        u8 a=heading+ray_offsets[col];
+        s16 dx=sine[(u8)(a+64)],dy=sine[a];
+        r.m=start;r.sx=dx<0?-1:1;r.sy=dy<0?-32:32;
+        r.ix=reciprocal[dx<0?-dx:dx];r.iy=reciprocal[dy<0?-dy:dy];
+        r.tx=dx?mulu(dx<0?fx:256-fx,r.ix)>>8:32767;
+        r.ty=dy?mulu(dy<0?fy:256-fy,r.iy)>>8:32767;
+        r.entry=0;r.side=0;
+        s16 dist=2048;int hit=0;u8 cell;
+        while((cell=march(&r))){
+            if(cell<3){dist=r.entry;hit=1;break;}
+            /* Diagonal barrier: inside the solid half already, or crossing its face. */
+            u16 idx=r.m-map;
+            s16 cx=idx&31,cy=idx>>5;
+            int kind=(cell-3)>>1;
+            s16 u=px-(cx<<8),v=py-(cy<<8);
+            s16 ex=u+(s16)(muls(dx,r.entry+1)>>8);
+            s16 ey=v+(s16)(muls(dy,r.entry+1)>>8);
+            int inside=kind==0?ex+ey<256:kind==1?ex+ey>256:kind==2?ex>ey:ex<ey;
+            if(inside){dist=r.entry;hit=1;break;}
+            s16 denom=kind<2?dx+dy:dx-dy;
+            s16 numer=kind<2?256-u-v:v-u;
+            u16 leave=r.tx<r.ty?r.tx:r.ty;
+            if(denom&&absn(numer)<128*absn(denom)){
+                s16 t=divs((s32)numer<<8,denom);
+                if(t>=(s16)r.entry&&(u16)t<leave){dist=t;hit=1;r.side=2;break;}
             }
-            if(tx<ty){entry=tx;tx+=ix;cx+=stepx;}else{entry=ty;ty+=iy;cy+=stepy;}
-            if(entry>=2048)break;
+            /* Not hit: step out of this cell and keep marching. */
+            if(r.tx<r.ty){r.entry=r.tx;r.tx+=r.ix;r.m+=r.sx;r.side=0;}
+            else{r.entry=r.ty;r.ty+=r.iy;r.m+=r.sy;r.side=1;}
+            if(r.entry>=2048){cell=0;break;}
         }
-        int depth=clamp(((s32)(s16)dist*(s16)ray_cos[col])>>8,16,2048);depths[col]=depth;
-        int h=hit?clamp(22000/depth,2,90):0;
-        int wall=(cell>=3?(cell-3)&1:(cx+cy)&1)?4:3;
-        if(depth>650)wall=wall==4?5:6;
+        s16 depth=muls(dist,ray_cos[col])>>8;
+        depth=depth<16?16:depth>2048?2048:depth;
+        depths[col]=depth;
+        int h=hit?divu(22000,depth):0;
+        if(h>90)h=90;else if(hit&&h<2)h=2;
+        /* Material alternates per cell; shade by distance, one step darker on
+           north/south faces so corners read without textures. */
+        u16 idx=r.m-map;
+        int mat=(cell>=3?(cell-3)&1:((idx&31)+(idx>>5))&1);
+        int shade=depth<300?0:depth<620?1:depth<1050?2:3;
+        if(r.side==1&&shade<3)shade++;
+        /* World-anchored panels: where along the face the ray hit, in quarter cells. */
+        if(hit&&r.side<2&&shade<3){
+            s16 along=r.side?px+(s16)(muls(dx,dist)>>8):py+(s16)(muls(dy,dist)>>8);
+            if(along&64)shade++;
+        }
+        int variant=mat*4+shade;
         /* Delay one column to see both neighbours before marking the near edge. */
-        if(col)column(col-1,prev_h,prev_wall,prev_post||(prev_h>=32&&prev_h-h>=12));
+        if(col)column(col-1,prev_h,prev_post||(prev_h>=32&&prev_h-h>=12)?8:prev_variant);
         prev_post=col&&h>=32&&h-prev_h>=12;
-        prev_h=h;prev_wall=wall;
+        prev_h=h;prev_variant=variant;
     }
-    column(39,prev_h,prev_wall,prev_post);
+    column(39,prev_h,prev_post?8:prev_variant);
 }
 static int project(int x,int y,int *sx,int *depth){
-    int dx=x-racers[0].x,dy=y-racers[0].y;
+    s16 dx=clamp(x-racers[0].x,-16000,16000),dy=clamp(y-racers[0].y,-16000,16000);
     s16 co=sine[(heading+64)&255],si=sine[heading];
-    *depth=((s32)dx*co+(s32)dy*si)>>8;
-    if(*depth<48)return 0;
-    int across=((s32)dy*co-(s32)dx*si)>>8;
-    *sx=160+(across*277)/(*depth);
+    s16 d=(muls(dx,co)+muls(dy,si))>>8;
+    *depth=d;
+    if(d<48)return 0;
+    s16 across=(muls(dy,co)-muls(dx,si))>>8;
+    if(across>d*2||across<-d*2)return 0;
+    *sx=160+divs(muls(across,277),d);
     return *sx>-48&&*sx<368;
+}
+static void shadow(int cx,int y,int cols,int depth){
+    /* A dark ellipse under the kart, clipped per column like the kart itself. */
+    int left=cx-cols*4,tile=SHADOW_BASE+cols*(cols-1)/2;
+    for(int c=0;c<cols;c++){
+        int x=left+c*8,ray=clamp((x+4)>>3,0,39);
+        if(x>=-7&&x<320&&depth<depths[ray]+24)sprite(x,y,1,1,tile+c,0);
+    }
 }
 static void draw_karts(void){
     /* Nearest first: lower SAT index wins where sprites overlap. */
@@ -391,78 +512,102 @@ static void draw_karts(void){
     for(int i=0;i<3;i++)for(int j=i+1;j<3;j++)if(ds[order[j]]<ds[order[i]]){int k=order[i];order[i]=order[j];order[j]=k;}
     for(int k=0;k<3;k++){
         int i=order[k],depth=ds[i];if(depth==32767)continue;
-        int size=clamp((26000/depth)/8-1,0,5);
+        int size=clamp(divu(26000,depth)/8-1,0,5);
         int diff=(racers[i].angle-heading+16)&255,view=diff>>5;
         int flip=view>4;if(flip)view=8-view;
-        const struct Art *art=size<5?&kart_art[racers[i].driver][view][size]:0;
+        u16 who=racers[i].driver;
+        const struct Art *art=size<5?&kart_art[who][view][size]:0;
         struct Art big;
         if(size==5){
             /* Rival i owns slot i-1; queue an upload when it needs a different picture. */
-            u16 key=racers[i].driver*5+view+1;
+            u16 key=who*5+view+1;
             if(big_shown[i-1]!=key)big_upload[i-1]=key;
             big.tile=BIG_TILE+(i-1)*24;big.width=48;big.rows=4;art=&big;
         }
-        int left=xs[i]-art->width/2,y=96+22000/depth-art->rows*8;
-        for(int c=0;c<art->width/8;c++){
+        int ground=96+divu(22000,depth);
+        int left=xs[i]-art->width/2,y=ground-art->rows*8,cols=art->width>>3;
+        for(int c=0;c<cols;c++){
             int x=left+c*8,ray=clamp((x+4)/8,0,39);
-            if(x>=-7&&x<320&&depth<depths[ray]+24){int tile=art->tile+(flip?art->width/8-1-c:c)*art->rows;if(flip)tile|=0x0800;sprite(x,y,1,art->rows,tile,i);}
+            if(x>=-7&&x<320&&depth<depths[ray]+24){int tile=art->tile+(flip?cols-1-c:c)*art->rows;if(flip)tile|=0x0800;sprite(x,y,1,art->rows,tile,1+(who>>1));}
         }
+        shadow(xs[i],ground-6,cols,depth);
     }
     for(int i=0;i<2;i++){
         int x,d;if(project(tracks[track_id].oil[i][0],tracks[track_id].oil[i][1],&x,&d)&&d<1500&&d<depths[clamp(x/8,0,39)]){
-            int w=clamp(5000/d,1,4);for(int c=0;c<w;c++)sprite(x-w*4+c*8,96+22000/d,1,1,OIL_TILE+w*(w-1)/2+c,0);
+            int w=clamp(divu(5000,d),1,4);for(int c=0;c<w;c++)sprite(x-w*4+c*8,96+divu(22000,d),1,1,OIL_TILE+w*(w-1)/2+c,0);
         }
     }
 }
-static void moon(void){
+static void celestial(void){
     /* Fixed in the world: 8 pixels per heading unit, matching the sky's scroll. */
-    int d=((MOON_ANGLE-heading+128)&255)-128;
-    if(track_id==1)sprite(152+d*8,44,2,2,MOON_TILE,0);
+    if(track_id==1){int d=((MOON_ANGLE-heading+128)&255)-128;sprite(152+d*8,44,2,2,MOON_TILE,0);}
+    if(track_id==2){int d=((SUN_ANGLE-heading+128)&255)-128;sprite(144+d*8,48,4,4,SUN_TILE,0);}
 }
-static void set_sky(void){
-    /* Plane B rows 5-11: day or night panorama behind the wall tops, or empty. */
-    u16 want=state>=3?track_id:3;
-    if(want+1==sky_shown)return;
-    for(int i=0;i<7*64;i++)sky[i]=want==1?sky_moon[i]:want<3?sky_day[i]:0;
-    sky_shown=want+1;sky_upload=1;
+/* Big sprite letters, centred, drawn before the karts so they stay on top. */
+static void big_text(int y,const char *s){
+    int n=0;while(s[n])n++;
+    int x=160-n*8;
+    for(;*s;s++,x+=16){
+        if(*s==' ')continue;
+        int i=0;while(big_chars[i]&&big_chars[i]!=*s)i++;
+        sprite(x,y,2,2,BIG_FONT+i*4,0);
+    }
 }
+static void messages(void){
+    if(paused||state==4)return;
+    if(countdown){
+        if(countdown>180)big_text(80,"GET READY");
+        else{char n[2]={'0'+(countdown+59)/60,0};big_text(80,n);}
+    }else if(spin)big_text(60,"SPIN OUT!");
+    else if(wrong_way&&ticks%60<40)big_text(60,"WRONG WAY!");
+    else if(race_time<45)big_text(60,"GO!");
+    else if(lap_notice)big_text(60,lap==3?"FINAL LAP":"LAP 2");
+}
+/* The HUD panels are repainted only when their layout changes; numbers, standings,
+   gauge and wheel update every frame. */
+u16 hud_layout;
 static void hud(void){
-    fill(0,0,40,5,7);preview(31,0);
+    text_attr=0x8000;
+    u16 layout=1+paused+(state==4)*2+new_best*4+(best_time[track_id]?8:0)+(track_id<<4)+(place<<6);
+    if(layout!=hud_layout||state==4){
+        hud_layout=layout;
+        fill(0,0,40,5,2|0x8000);fill(0,24,40,4,2|0x8000);
+        for(int r=0;r<4;r++)for(int c=0;c<8;c++)screen[(r<<6)+31+c]=(preview_race[track_id]+r*8+c)|0x8000;
+        text(1,0,tracks[track_id].name);
+        text(1,4,"TIME");
+        if(paused||state==4){
+            text(18,0,paused?"PAUSED":"RESULTS");
+            text(17,1,paused?"START RESUME":"START RETRY");
+            text(17,2,"C     NEXT");text(17,3,"B     TRACKS");
+            if(state==4){text(17,4,"FINISH");digit(24,4,place);text(25,4,place==1?"ST":place==2?"ND":place==3?"RD":"TH");}
+        }else if(best_time[track_id]){
+            text(17,4,"BEST");timer(22,4,best_time[track_id]);
+        }
+        text(1,25,"LAP");text(6,25,"/3");text(1,27,"POS");
+        text(26,25,"SPEED");text(36,25,"MPH");
+        if(state==4)center(24,new_best?"NEW BEST TIME":"RACE COMPLETE");
+    }
+    timer(6,4,race_time);
+    /* Leaderboard: each place followed by its driver's face, as on the NES. */
     int order[4]={0,1,2,3};
     for(int i=0;i<4;i++)for(int j=i+1;j<4;j++)if(racers[order[j]].progress>racers[order[i]].progress){int k=order[i];order[i]=order[j];order[j]=k;}
-    text(1,0,tracks[track_id].name);
-    text(1,4,"TIME");timer(6,4,race_time);
-    if(paused||state==4){
-        text(18,0,paused?"PAUSED":"RESULTS");
-        text(17,1,paused?"START RESUME":"START RETRY");
-        text(17,2,"C     NEXT");text(17,3,"B     TRACKS");
-        if(state==4){text(17,4,"FINISH");digit(24,4,place);text(25,4,place==1?"ST":place==2?"ND":place==3?"RD":"TH");}
-    }else if(best_time[track_id]){
-        text(17,4,"BEST");timer(22,4,best_time[track_id]);
-    }
-    /* Leaderboard: each place followed by its driver's face, as on the NES. */
-    for(int i=0;i<4;i++){digit(1+i*4,2,i+1);screen[2*64+2+i*4]=ICON_BASE+racers[order[i]].driver;}
+    for(int i=0;i<4;i++){digit(1+i*4,2,i+1);screen[2*64+2+i*4]=(ICON_BASE+racers[order[i]].driver)|0x8000;}
     for(int i=0;i<4;i++){
-        static const u16 dots[]={12,10,11,13};
-        sprite(248+(racers[i].x>>7)-4,(racers[i].y>>7)-4,1,1,i?dots[racers[i].driver]:14,0);
+        sprite(248+(racers[i].x>>7)-4,(racers[i].y>>7)-4,1,1,i?dot_colour[racers[i].driver]:8,0);
         sprites[(sprite_count-1)*4+2]|=0x8000;
     }
-    fill(0,24,40,4,7);fill(0,24,40,1,CHECK_TILE);
-    text(1,26,"LAP");digit(5,26,lap);text(6,26,"/3");
-    text(10,26,"POS");digit(14,26,place);text(26,26,"SPEED");
-    int mph=absn(speed)*8;digit(32,26,mph/100);digit(33,26,mph/10%10);digit(34,26,mph%10);
+    digit(5,25,lap);
+    digit(5,27,place);text(6,27,place==1?"ST":place==2?"ND":place==3?"RD":"TH");
+    u16 mph=absn(speed)*8;
+    digit(33,25,divu(mph,100));digit(34,25,divu(mph,10)%10);digit(35,25,modu(mph,10));
+    u16 lit=divu(mulu(mph,12)+8,112);
+    u16 *g=&screen[27*64+26];
+    for(u16 k=0;k<12;k++)g[k]=(GAUGE_BASE+(k>=lit?0:k<7?1:k<10?2:3))|0x8000;
     int pose=spin?1+((spin>>3)&1):steering&LEFT?1:steering&RIGHT?2:0;
+    const u16 *w=&wheel[pose*24];
     for(int r=0;r<3;r++)for(int c=0;c<8;c++)
-        screen[(25+r)*64+16+c]=wheel[pose*24+r*8+c];
-    if(paused)return;
-    if(state==4){
-        center(24,new_best?"NEW BEST TIME":"RACE COMPLETE");
-    }else if(countdown){
-        fill(14,12,12,3,7);if(countdown>180)center(13,"GET READY");else digit(19,13,(countdown+59)/60);
-    }else if(spin)center(6,"SPIN OUT!");
-    else if(wrong_way&&ticks%60<40)center(6,"WRONG WAY!");
-    else if(race_time<45)center(6,"GO!");
-    else if(lap_notice)center(6,lap==3?"FINAL LAP":"LAP 2");
+        screen[(25+r)*64+16+c]=*w++|0x8000;
+    text_attr=0;
 }
 static void navigate(u16 pressed){
     if(state<3){
@@ -479,6 +624,24 @@ static void navigate(u16 pressed){
         else if(pressed&B){state=2;paused=0;sfx_timer=0;}
     }else if(pressed&START)paused=1;
 }
+
+static void hscroll(void){
+    /* Per-cell H-scroll: one word per 8-line row for plane B, 32 bytes apart. */
+    s16 row[28];
+    if(state>=3){
+        s16 sky=-heading*8;
+        for(int r=0;r<28;r++)row[r]=sky;
+        for(int r=5;r<8;r++)row[r]=sky-(cloud_drift>>(8-r));
+    }else{
+        s16 v=state?menu_scroll>>1:(frame_count>>2)&511;
+        for(int r=0;r<28;r++)row[r]=v;
+    }
+    CTRL=0x8f20;
+    REG32(0xc00004)=vram(HSCROLL+2);
+    for(int r=0;r<28;r++)DATA=row[r]&0x3ff;
+    CTRL=0x8f02;
+    REG32(0xc00004)=0x40000010UL;DATA=0;DATA=0;
+}
 void game_main(void){
     hz=REG8(0xa10001)&0x40?50:60;
     init_video();u32 last=frame_count;
@@ -492,31 +655,29 @@ void game_main(void){
         if(state==3&&!paused){
             for(int i=0;i<elapsed&&state==3;i++){ticks++;race_tick();}
         }
+        if(!paused)cloud_drift+=elapsed;
+        menu_scroll+=elapsed;
+        u16 want=state==0?1:state<3?2:3;
+        if(want!=bank||(want==3&&scenery!=track_id+1))load_bank(want);
         sprite_count=0;
-        if(state<3)menu();else{draw_world();draw_karts();moon();hud();}
-        if((state==0)!=(old_state==0)){
-            CTRL=0x8134;
-            patterns(state==0);
-        }
-        if(state)set_sky();
-        if(state>=3){
-            for(int y=0;y<5;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
-            for(int y=24;y<28;y++)for(int x=0;x<40;x++)screen[y*64+x]|=0x8000;
-        }
+        if(state<3){menu();hud_layout=0;}else{messages();celestial();draw_world();draw_karts();hud();}
         finish_sprites();
         palette();
+        u16 mode=state==0?0:state<3?1:2+track_id;
         presenting=1;
         now=frame_count;while(frame_count==now){}
+        vdp_lock();
         dma(screen,PLANE,64*28);dma(sprites,SAT,sprite_count?sprite_count*4:4);
-        if(sky_upload){dma(sky,0xe000+5*128,7*64);sky_upload=0;}
         for(int k=0;k<3;k++)if(big_upload[k]){
             u16 key=big_upload[k]-1;
             dma(big_art[key/5][key%5],BIG_VRAM+k*24*32,24*16);
             big_shown[k]=big_upload[k];big_upload[k]=0;
         }
-        REG32(0xc00004)=vram(0xd002);DATA=state>=3?(u16)(-heading*8)&0x3ff:state?0:(frame_count>>2)&511;
+        hscroll();
         transfer(colours,0xc0000000UL,64);
+        if(mode!=raster_mode){raster_mode=mode;CTRL=mode?0x8014:0x8004;}
         CTRL=0x8174;
+        vdp_unlock();
         audio_frame();presenting=0;rendered++;
     }
 }
