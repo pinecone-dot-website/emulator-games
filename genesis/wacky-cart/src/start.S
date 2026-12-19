@@ -4,7 +4,7 @@
     .rept   26
     .long   exception           // bus error .. spurious interrupt, levels 1-3
     .endr
-    .long   hint                // level 4: horizontal interrupt (off; reg 0)
+    .long   hint                // level 4: horizontal interrupt (raster colours)
     .long   exception           // level 5
     .long   vint                // level 6: vertical interrupt
     .long   exception           // level 7
@@ -55,7 +55,9 @@ start:
     bcc 3f
     clr.b (a0)+
     bra 2b
-3:  jsr game_main
+3:  suba.l a4,a4              // a4/a5 belong to the H-interrupt (-ffixed-a4/a5); VInt sets a4
+    movea.l #0xC00004,a5
+    jsr game_main
     bra exception
     .global enable_interrupts
 enable_interrupts:
@@ -64,12 +66,19 @@ enable_interrupts:
 vint:
     addq.l #1,frame_count
     movem.l d0-d1/a0-a1,-(sp)
+    jsr raster_vint             // choose this frame's raster program
+    movea.l hint_table,a4       // and restart it at the top of the frame
     jsr sample_pad
     tst.w presenting
     bne 1f
     jsr audio_frame
 1:  movem.l (sp)+,d0-d1/a0-a1
+    rte
+    // H-interrupt, every second visible line: write one CRAM colour from the table.
+    // Entry: CRAM write command (long), colour (word). ~100 cycles including the exception.
 hint:
+    move.l (a4)+,(a5)
+    move.w (a4)+,-4(a5)
     rte
 exception:
     move.w #0x2700,sr

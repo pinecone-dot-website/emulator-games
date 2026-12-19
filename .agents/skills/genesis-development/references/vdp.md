@@ -128,7 +128,7 @@ Three kinds, all need register 1 bit 4 set:
    reg 21/22/23 = (source >> 1) low/mid/high (reg 23 bit 7 = 0)
    control port = destination command with CD5 set (VRAM: $40000080 | address bits)
    ```
-   Sega's rule for a **ROM source** (manual §2.7, LIST1): the destination command must be written as **two word writes, and the second word must come from work RAM**, never as one `move.l` and never from an immediate in ROM, or the DMA occasionally fails on hardware. Sega's routine: `move.l #cmd, ram` then `move.w ram, (a5)` / `move.w ram+2, (a5)` with `a5 = $C00004`. Valid sources are ROM `$000000-$3FFFFF` and work RAM `$FF0000-$FFFFFF` only. Source must not cross a 128 KB boundary within one transfer.
+   Sega's rule for a **ROM source** (manual §2.7, LIST1): the destination command must be written as **two word writes, and the second word must come from work RAM**, never as one `move.l` and never from an immediate in ROM, or the DMA occasionally fails on hardware. Sega's routine: `move.l #cmd, ram` then `move.w ram, (a5)` / `move.w ram+2, (a5)` with `a5 = $C00004`. Valid sources are ROM `$000000-$3FFFFF` and work RAM `$FF0000-$FFFFFF` only. Source must not cross a 128 KB boundary within one transfer: split it in software at `$20000 - (src & $1FFFF)` bytes (advance the destination by the same amount) and the whole 4 MB is usable as a DMA source.
 2. **VRAM fill**: length, reg 23 = `$80`, the VRAM write command with CD5, then write one word to the data port; the high byte of that word fills the range (the first word lands normally). Good for clearing.
 3. **VRAM copy**: length, source VRAM address in regs 21-22, reg 23 = `$C0`, then the copy command (`$000000C0` | address bits). Byte-wise, set auto-increment to 1.
 

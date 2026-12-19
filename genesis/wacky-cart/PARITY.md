@@ -17,8 +17,8 @@ This comparison uses the NES version merged in `d5060c5` and its [Genesis handof
 | Course geometry | Source of the grids, waypoints, sectors, oil and diagonal barriers | Imported from the NES generator. The port computes its own collisions, steering, speed, AI pace and ranking. Times and replays are not interchangeable |
 | Turn visibility | Four-pixel striped near edge when neighbouring wall feet differ by at least 12 px and the nearer height reaches 32 px | Same thresholds, eight-pixel warning stripe with a yellow and charcoal diagonal pattern. Both preserve the underlying depth for sprite clipping |
 | Rivals | Three opponents in roster order, five sprite sizes up to 40 px. Standings wait for a stable change | Cyclic order starting after the selected driver, six sizes up to 48 px. Standings update immediately. The 68000 uses simpler pacing and lane adjustments |
-| World | 256×240, 64 rays, two columns per tile. Moonlight Mile has a star field, other tracks have clouds | 320×224, 40 rays with pixel-height edges. Hardware scrolling for clouds and the night panorama, twinkling stars and a crescent moon. Road markings move with speed. Night barriers are maroon and grey |
-| Timing | NTSC, about 19–21 drawn frames/s in the NES bot races | About 15 drawn frames/s in MAME. Input and simulation use display ticks independently of drawing. On PAL, gameplay uses 50 ticks/s, the race clock counts real seconds and music compensates for the refresh rate |
+| World | 256×240, 64 rays, two columns per tile. Moonlight Mile has a star field, other tracks have clouds | 320×224, 40 rays with pixel-height edges. Per-course palettes and plane B panoramas (hills, lit skyline with stars and moon, desert mesas with a sun). Shaded, capped walls with world-anchored panels and distance fog. Per-line sky, floor and HUD gradients from an H-interrupt; floor stripes move at the display rate. Kart shadows and sprite-letter messages |
+| Timing | NTSC, about 19–21 drawn frames/s in the NES bot races | About 24–29 drawn frames/s in MAME. Input and simulation use display ticks independently of drawing. On PAL, gameplay uses 50 ticks/s, the race clock counts real seconds and music compensates for the refresh rate |
 
 ## Music
 
@@ -33,7 +33,7 @@ The NES supplies the notes and rests for both parts. `tools/score.py` reads the 
 | Moonlight Mile | 14 | 1 |
 | Zigzag | 11 | 2 |
 
-The NES pulse lead yields to effects. The Genesis uses five YM2612 voices for lead, bass, stereo chord accents and kick. PSG noise adds percussion. The other PSG channels handle engine and feedback independently. The NES effect sequences and Genesis cues differ. On pause the Genesis mutes the FM outputs and stops sequencing. FM envelopes continue internally, so a sustained note may be softer on resume.
+The NES pulse lead yields to effects. The Genesis uses five YM2612 voices for lead (with LFO vibrato), bass, left and right chord stabs and a delayed echo of the lead, plus sampled kick, snare, hat and tom on the DAC, played by a Z80 driver. The PSG handles the engine (periodic noise following speed), tyre squeal and effects independently. The NES effect sequences and Genesis cues differ. On pause the Genesis mutes the FM and DAC outputs and stops sequencing. FM envelopes continue internally, so a sustained note may be softer on resume.
 
 ## Recheck after a port change
 

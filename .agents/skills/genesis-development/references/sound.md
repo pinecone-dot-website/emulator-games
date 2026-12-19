@@ -57,7 +57,7 @@ Per-operator registers come in groups of four per channel. **The order is operat
 | `$B0+`        | bits 5-3 feedback (operator 1 into itself), 2-0 algorithm (0-7)                                                                                                         |
 | `$B4+`        | bit 7 left, bit 6 right, bits 5-4 AMS (LFO amplitude depth: 0, 1.4, 5.9, 11.8 dB), 2-0 FMS (LFO pitch depth: 0 to ±80% of a semitone)                                   |
 
-- **Timers don't interrupt.** Poll the status byte (any read of `$4000-$4003`): bit 7 busy, bit 1 timer A overflowed, bit 0 timer B overflowed. Wait for busy to clear before _every_ write.
+- **Timers don't interrupt.** Poll the status byte (any read of `$4000-$4003`): bit 7 busy, bit 1 timer B overflowed, bit 0 timer A overflowed (a Z80 driver polls timer A with `ld a,($4000)` / `rrca`; Echo and XGM2 do this). Wait for busy to clear before _every_ write.
 - **Rates:** all are 0-31 after scaling. Final rate = 2 × rate + KC / 2^(3 − RS), where KC is the top 5 bits of block and frequency, so higher notes decay faster.
 - **One octave of frequency numbers** (use the same ones in every block): 617, 653, 692, 733, 777, 823, 872, 924, 979, 1037, 1099, 1164.
 - **Algorithms** (which operators are audible, from the manual's diagram): 0-3 only operator 4; 4 operators 2 and 4; 5 and 6 operators 2, 3 and 4; 7 all four. Operator 1 is the only one with feedback.
@@ -86,6 +86,10 @@ $28=$00  $A4=$22 $A0=$69 (key off, set the frequency)  $28=$F0 (key on)  ... wai
 
 Workflow with SGDK: compose in **Furnace** (native macOS, Genesis chip preset) → export VGM → `XGM2 music "music.vgm"` in a `.res` file → `XGM2_play(music)`. See `sgdk.md`.
 
+### Writing your own driver
+
+Without SGDK, a small Z80 driver can own the YM2612 while the 68000 posts register writes into a ring in Z80 RAM: the 68000 never writes the YM (a bus request between the Z80's address and data writes would send a sample to the wrong register), and with samples kept in Z80 RAM the Z80 never touches the 68000 bus (the DMA erratum). Timer A paces the DAC. `z80-sound-and-raster.md` has the research, the boot order and the timings; `genesis/wacky-cart/tools/z80.py` is a 161-byte example assembled by a tiny Python assembler.
+
 ## Verifying sound headless
 
-`scripts/mame-run.py ... --wav=out.wav` records MAME's mixed output. Compare the peak or RMS per half-second before and after the moment a sound should fire: in the template run, silence measures about 250 peak, the PSG beep about 1,900 (`debugging.md` shows a one-liner).
+`scripts/mame-run.py ... --wav=out.wav` records MAME's mixed output. Compare the peak or RMS per half-second before and after the moment a sound should fire: in the template run, silence measures about 250 peak, the PSG beep about 1,900 (`debugging.md` shows a one-liner). To check a DAC driver, build once with FM key-ons disabled and plot the waveform: drums should show as whole decaying shapes (a sine sweep for a kick, noise bursts for snare and hats), not single clicks. Read Z80 RAM and registers from Lua with `manager.machine.devices[':genesis_snd_z80']` (`.spaces.program`, `.state.PC`) to see where a driver is stuck.

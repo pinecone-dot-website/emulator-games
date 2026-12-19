@@ -111,6 +111,8 @@ The Z80 runs the sound driver from its own 8 KB RAM. The 68000 must own the bus 
 
 To load a driver: request the bus, hold reset (`$0000` → `$A11200`), copy the driver into `$A00000`, release reset (`$0100` → `$A11200`), release the bus. Sega's own order (Sound Software Manual §II) is slightly different and also fine: request bus, release reset, copy, **assert reset, release bus, release reset**, so the Z80 starts cleanly at `$0000` after the bus is back. **Resetting the Z80 also resets the YM2612**, clearing every FM register. While the 68000 holds the bus the Z80 is stopped and music stutters; keep it short. During 68000 → VDP DMA the Z80 keeps running "as long as it does not attempt access to the 68K memory space" (manual §2.7); see below for what goes wrong when it does. Conversely, a 68000 DMA from ROM to VRAM while the Z80 reads 68000 memory (for samples) can corrupt the Z80's reads; SGDK's driver handles this by being told about DMA.
 
+**Boot gotchas (Genesis Plus GX behaviour, plutiedev):** BUSACK reads "granted" only when the bus is requested *and* reset is released, so polling it while the Z80 is held in reset spins forever. Writes to Z80 RAM while reset is held are ignored: request the bus, release reset, wait for the grant, copy with byte writes, then pulse reset (at least 192 cycles). Program the YM2612 after the final release; the reset clears it.
+
 ### The Z80's view (Sound Software Manual §I)
 
 | Z80 address   | Contents                                                                                                         |
