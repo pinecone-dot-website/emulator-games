@@ -45,10 +45,9 @@ it in blocks that don't line up with it.**
 | hardware sprites     | **none**                                             | none                                            |
 | hardware scrolling   | **none**                                             | none                                            |
 
-**Pixels are square.** 256×192 is exactly 4:3, so unlike the 2600 (1.6:1) and the NES
-(8:7), a Spectrum image needs **no aspect correction at all** — integer upscale and stop.
-This is genuinely unusual for the era and it's the one place the Spectrum is _easier_ than
-its contemporaries.
+**Use square pixels for a modern 4:3 presentation.** The 256×192 active
+image scales cleanly with nearest-neighbour sampling. Border crop and
+analogue display geometry can vary.
 
 There are no sprites, no scrolling hardware, and no blitter. Every pixel moved is the Z80
 moving it, which is why so many Spectrum games are flick-screen rather than scrolling, and
@@ -78,8 +77,9 @@ One byte per 8×8 cell, and it is the whole colour system:
 ### The palette
 
 Three bits, one per gun, with **blue in the low bit**: `bit0 = blue, bit1 = red,
-bit2 = green`. Two brightness levels, produced by dropping the output voltage to ~85% —
-which lands the non-bright components at `$D8` rather than `$FF`.
+bit2 = green`. Use two brightness levels. The palette below uses
+`$D8` and `$FF` as a rendering convention. Emulators and displays vary.
+For example, MAME 0.289 produced `#00bfbf` for normal cyan in the 128K test.
 
 | value | colour  | normal (BRIGHT 0) | bright (BRIGHT 1) |
 | ----- | ------- | ----------------- | ----------------- |
@@ -129,8 +129,8 @@ attr = 0x5800 + (y >> 3) * 32 + x
 
 Three fields interleaved: the screen is split into **thirds** (top/middle/bottom, `y & $C0`),
 then within a third the _pixel row within a character_ (`y & $07`) sits in a higher address
-bit than the _character row_ (`y & $38`). Consecutive scanlines are 256 bytes apart; every
-8th scanline jumps back.
+bit than the _character row_ (`y & $38`). Scanlines within a character are 256 bytes apart. Recompute
+the base at character boundaries, especially when crossing thirds.
 
 Two consequences that show up on screen:
 
@@ -141,10 +141,9 @@ Two consequences that show up on screen:
   fills in — bands appearing interleaved rather than top-to-bottom — is this layout being
   written linearly.
 
-Also relevant: the lower 16K of RAM is **contended** — the ULA is fetching display data
-from it, and the CPU stalls when it collides. Code and data in contended RAM run roughly
-20–40% slower. On a 48K machine you moved the hot loops up high. This is why some games
-feel jerky in ways unrelated to how much they're drawing.
+On the 48K, the ULA shares the lower 16 KiB of RAM with the CPU.
+The cost varies with the access pattern and scan position. See
+[frame and timing](frame-and-timing.md) for the contention windows.
 
 ## Colour clash, properly understood
 
@@ -175,9 +174,9 @@ workarounds are themselves the look:
 
 ## Sound
 
-The 48K has **one bit**. Port `$FE` bit 4 drives the speaker cone directly; every waveform
-is the CPU toggling it on a timed loop, and the CPU can do nothing else while it does.
-That's why 48K games either have music or gameplay, rarely both.
+For the usual 48K beeper sound, model **one bit**. The Z80 toggles port
+`$FE` bit 4. Each edge competes with drawing and input for CPU time.
+See [sound](sound.md) for cycle counts and AY register programming.
 
 The remarkable part is what people got out of it: **multichannel beeper engines** (Tim
 Follin, Jonathan Dunn, later Music Box) interleave several square waves by rapidly
@@ -191,36 +190,19 @@ reproduction has to pick which machine it means — they sound nothing alike.
 
 ### 48K beeper — the limits
 
-**There is no sound hardware.** That's the whole specification. One bit of one output port
-wired to a piezo speaker, and no timer, no counter, no oscillator, no DAC.
+The 48K has a speaker with no dedicated oscillator. The CPU schedules
+individual edges. A tight delay loop gives a stable pitch but leaves
+little room for game logic. Short bursts interleaved with drawing
+produce the intermittent sound of action games.
 
-|               |                                                 |
-| ------------- | ----------------------------------------------- |
-| channels      | **1**, in the sense that there is one bit       |
-| volume        | **none** — a bit is high or low                 |
-| waveform      | whatever the CPU has time to toggle             |
-| timing source | **the 50 Hz frame interrupt**, and nothing else |
-| CPU cost      | **all of it**                                   |
-
-Consequences, each of which is audible:
-
-- **Sound blocks the game.** A tone is a counted `DJNZ` loop; while it runs, nothing else
-  does. This is why so many 48K games have a title tune and then near-silence during play,
-  and why sound effects make the action visibly stutter.
-- **No volume, so dynamics are pulse width.** Varying the duty cycle of the toggling
-  changes perceived loudness and timbre together — you cannot fade without also changing
-  the tone.
-- **Pitch accuracy depends on loop cycle counts**, so the scale is quantized by Z80
-  instruction timing, and it drifts differently depending on whether the loop is running in
-  contended or uncontended RAM.
-- **Multichannel is time-division multiplexing.** Engines (Tim Follin, Jonathan Dunn, later
-  Music Box / Beepola) interleave several virtual oscillators onto the single bit. Every
-  added voice halves the effective switching resolution and adds intermodulation, producing
-  the characteristic gritty buzz with a **high-frequency whine sitting under everything**.
-  That whine is the artifact of the multiplexing itself. It is the sound of the machine and
-  you should not filter it out.
-- **Digitized samples exist** — 1-bit PWM, a few seconds at most, consuming the entire CPU
-  and usually the whole screen too.
+- **Timing.** Count Z80 clocks per half-period. A 50 Hz tick can start
+  an effect, while the instruction stream sets its pitch. Contention
+  and interrupts add jitter.
+- **Dynamics.** Change duty cycle to alter perceived loudness and timbre.
+  The simple one-bit model has no separate volume control.
+- **Multiple voices.** Interleave virtual oscillators into a single output.
+  Listen for intermodulation and switching whine. Very fast bit sequences
+  can also approximate recorded samples at considerable CPU cost.
 
 ### 128K AY-3-8912 — the limits
 
@@ -233,7 +215,7 @@ hard edges:
 | tone pitch | 12-bit period, `f = 1773400 / (16 × period)` → **27 Hz to 110 kHz**          |
 | noise      | **one** generator, 5-bit period, mixable into any channel                    |
 | volume     | 4-bit per channel (16 steps)                                                 |
-| envelope   | **one** generator, 8 shapes, 16-bit period, **shared by all three channels** |
+| envelope   | **one** generator, 4-bit shape, 16-bit period, **shared by all three channels** |
 
 The two that actually constrain composition:
 
@@ -293,8 +275,7 @@ and choose the (INK, PAPER, BRIGHT) triple minimising squared error, where each 
 assigned to whichever of the two colours is nearer:
 
 - Candidates: **all pairs within one brightness set**. 8 colours → 28 unordered pairs, ×2
-  brightness sets = **56 candidate pairs** per cell (black appears in both sets, so a few
-  are duplicates — harmless).
+  brightness sets = **56 candidate pairs** per cell. A solid cell can use just one member of a pair.
 - 64 texels × 56 pairs × 2 distance tests ≈ 7k ops per cell, 768 cells. Trivial on a GPU,
   fine on a CPU too.
 - Write INK, PAPER and BRIGHT into a 32×24 target.
@@ -303,7 +284,7 @@ assigned to whichever of the two colours is nearer:
 every frame and strobe. Keep last frame's choice unless the new one wins by ~15%.
 
 **Pass 2 — resolve.** For each pixel: fetch its cell's two colours, **apply an ordered
-Bayer dither to the luma before thresholding**, and pick INK or PAPER.
+Bayer threshold along the PAPER-to-INK colour axis**, and pick INK or PAPER.
 
 ```glsl
 // 4x4 Bayer, locked to the 256x192 grid — never to screen pixels
@@ -346,7 +327,7 @@ Per-platform, the same interpolation gotcha as always:
 | constraint                                            | recommendation                                                                                                                          |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | 256×192, square pixels                                | **honour** — and enjoy not doing PAR maths for once                                                                                     |
-| 15-colour palette, exact hex                          | **honour** — assertable, and the saturation is half the look                                                                            |
+| 15-colour palette, consistent levels                          | **honour** — assertable, and the saturation is half the look                                                                            |
 | **2 colours per 8×8 cell**                            | **honour** — the defining constraint                                                                                                    |
 | **BRIGHT shared across the cell**                     | **honour** — cheap to implement, and skipping it silently doubles your palette and kills the look                                       |
 | 1-bit bitmap + dither for all shading                 | **honour**                                                                                                                              |
@@ -371,8 +352,7 @@ they either pass or they don't.
 ## Sources
 
 - Palette values: [Lospec, ZX Spectrum](https://lospec.com/palette-list/zx-spectrum) — 15
-  entries, `$D8` non-bright / `$FF` bright, from the ~85% output voltage of the non-bright
-  level.
+  entries, `$D8` non-bright / `$FF` bright.
 - Display file, attribute layout, clash and FLASH timing:
   [Wikipedia, ZX Spectrum graphic modes](https://en.wikipedia.org/wiki/ZX_Spectrum_graphic_modes)
   and [ZX Spectrum](https://en.wikipedia.org/wiki/ZX_Spectrum).
