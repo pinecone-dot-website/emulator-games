@@ -9,15 +9,11 @@ related_ids:
 
 **Atari VCS / 2600, 1977. The Television Interface Adaptor (TIA) has no framebuffer.**
 
-That is the single fact everything else falls out of. There is no screen memory to draw
-into. The TIA holds roughly one scanline's worth of state — a background color, a 20-bit
-playfield, two 8-bit players, two missiles, a ball — and the CPU rewrites those registers
-in the ~22 CPU cycles of horizontal blank between lines. The program _is_ the raster. This
-is "racing the beam," and it's why 2600 games look like nothing else: the picture is
-horizontal strips, and the only thing that changes cheaply between strips is color.
-
-If you take one design rule from this file into a modern renderer: **the 2600 varies
-freely down the screen and barely at all across it.**
+Registers persist until the CPU changes them. A typical kernel updates the next
+strip during horizontal blank and can also time writes across the visible line.
+For a modern renderer, vary the picture freely down the screen and sparingly
+across it. For cartridge code see [graphics](graphics.md), [frame timing](frame-and-timing.md)
+and [sound](sound.md).
 
 ## The numbers
 
@@ -31,7 +27,7 @@ freely down the screen and barely at all across it.**
 | scanlines per frame       | 262 = 3 VSYNC + 37 VBLANK + **192 visible** + 30 overscan            | 312 = 3 + 45 + **228 visible** + 36                       |
 | frame rate                | ~60 Hz                                                               | ~50 Hz                                                    |
 | master palette            | **128** (16 hues × 8 luminances)                                     | 104 usable (16 hues × 8, but 4 hue rows collapse to grey) |
-| colors per scanline       | **4**                                                                | 4                                                         |
+| colors with fixed registers| **4**                                                                | 4                                                         |
 
 SECAM units are a different animal entirely: the palette collapses to **8 colors** (3-bit
 RGB — black, blue, red, magenta, green, cyan, yellow, white), with luminance driving the
@@ -45,14 +41,10 @@ index. SECAM 2600 screenshots look garish and wrong to American eyes for this re
 PAR = (4/3) / (160/192) = 1.6 : 1
 ```
 
-**2600 pixels are 1.6× wider than they are tall.** Conveniently, 160 × 1.6 = 256, and
-256 : 192 is exactly 4:3 — so the correct presentation of a 160×192 buffer is a
-**non-integer horizontal stretch to 256×192** (or any integer multiple: 512×384,
-1024×768). Rendering 160×192 as square pixels is the single most common mistake in
-"Atari-style" work, and it makes everything look tall and cramped instead of wide
-and chunky.
-
-PAL: 160×228 at 4:3 → PAR ≈ 1.9:1. Even wider.
+For this crop, present **1.6:1 wide pixels**. Scale to 256×192, 512×384 or
+1024×768 with nearest sampling. A square-pixel preview looks tall and cramped.
+For a 160×228 PAL crop at 4:3 the corresponding ratio is 1.9:1. These ratios
+depend on the crop and chosen display shape. Exclude emulator borders first.
 
 ## What the TIA can actually draw
 
@@ -72,10 +64,9 @@ And four color registers, all 7-bit (D7–D1; D0 is ignored):
 - `COLUP0` — player 0 **and missile 0**
 - `COLUP1` — player 1 **and missile 1**
 
-**That's the 4-colors-per-scanline limit**, and it is not a soft limit — those are
-literally the only four registers feeding the video output on a given line. There is no
-attribute table, no per-tile palette, no way to buy a fifth color without changing a
-register mid-line (which some games do, and it costs precise cycle counting).
+With fixed register values this gives **four colors per scanline**. A kernel
+can show additional colors by rewriting a register after one object has passed
+and before the next one needs it.
 
 Two escape hatches worth knowing because they show up in real games:
 
@@ -110,8 +101,8 @@ modelling gameplay in this style, collision is object-vs-object boolean, not phy
 
 ## Sound — the limits that define it
 
-**Two channels, and only 32 pitches each. The 2600 cannot play in tune, and that is not a
-matter of taste or of bad composers — it is arithmetic.**
+**Two channels, each with 32 divider settings per mode.** The resulting
+notes can be far from equal temperament.
 
 Three registers per channel, and that's the entire synthesizer:
 
@@ -136,9 +127,9 @@ Base audio clock: **31399.5 Hz** NTSC (31113.1 Hz PAL), = CPU clock / 38.
 | `$6`   | **div 31 : pure tone**  |     | `$E`   | div 93 : pure tone             |
 | `$7`   | 5-bit poly → div 2      |     | `$F`   | 5-bit poly div 6               |
 
-Sixteen modes, but several are duplicates (`$4`/`$5`, `$6`/`$A`, `$C`/`$D`) and two are
-silence — so there are really **about nine usable timbres**, of which three are tones,
-five are polynomial noise of various coarseness, and one is a hybrid.
+Several modes share a nominal pitch divider. Use AUDV=0 to mute a voice
+reliably. The table summarizes steady-state sounds, not the internal counter
+states when switching modes.
 
 ### Why it's out of tune
 
@@ -148,11 +139,11 @@ Pitch is a single integer division of a fixed clock:
 f = 31399.5 / (divisor × (AUDF + 1))
 ```
 
-where `divisor` comes from the AUDC mode. That's a **harmonic series**, not a scale. The
+where `divisor` comes from the AUDC mode. This yields a reciprocal series of pitches. The
 consequences, computed from the formula rather than asserted:
 
 - **Octaves are exact** (any AUDF _n_ and 2*n*+1 pair), because doubling a divisor halves a
-  frequency. So the machine is perfectly in tune with itself at the octave and nowhere else.
+  frequency. Other simple integer ratios can also be exact.
 - **Resolution is backwards from what music needs.** With `AUDC $C` (div 6), stepping AUDF
   from 0 to 1 drops the pitch **a full octave** in one step. Stepping from 30 to 31 moves it
   **55 cents**. High notes are unreachably sparse; low notes are crowded with near-duplicates.
@@ -173,21 +164,16 @@ consequences, computed from the formula rather than asserted:
 | 18   | 275.4 | C♯4          | −11.0 ¢     |
 | 19   | 261.7 | C4           | **+0.2 ¢**  |
 
-C and F are effectively perfect. **G is 46 cents sharp — very nearly a quarter tone**, so
-far off it sits between G and A♭ and belongs to neither. A is 15 cents flat. That single
-row is why 2600 music sounds drunk: the tonic and subdominant are solid and the dominant
-is a train wreck, in every key at once.
-
-Both channels divide the _same_ clock with the _same_ divider set, so you cannot detune one
-to fix the other, and two-part harmony inherits both errors simultaneously.
+In this range C and F are close, while G is 46 cents sharp. Choosing a
+key, register and mode together can improve a melody. Both voices share
+the same clock but have independent mode and divider settings.
 
 ### The other limits
 
 - **No envelope hardware.** Every attack, decay and fade is the CPU writing `AUDV` on a
-  schedule, and the CPU is already busy racing the beam. Envelopes therefore get updated at
-  best once per scanline, usually once per frame — 60 Hz, stepped, audibly quantized.
-- **No samples.** You can PWM `AUDV` for crude digitized audio, at the cost of essentially
-  the entire CPU. A handful of games did it for a second or two of speech.
+  schedule. Once per frame is common, giving a deliberately stepped envelope.
+- **No sample playback unit.** Timed writes to AUDV can play low-resolution
+  samples at a substantial cost to the video kernel.
 - **Two channels total**, shared with sound effects. A laser firing takes the bassline with
   it. That interruption is a period tell in itself.
 
@@ -199,12 +185,12 @@ Don't reach for a pitch-shifted square wave — reproduce the **divider**:
 2. Quantize every note to `f = 31399.5 / (divisor × (AUDF + 1))`, AUDF integer 0–31.
    **Snap to the available pitch, don't correct toward the intended one.** The wrongness is
    the sound.
-3. Generate the tone modes as hard square waves (no anti-aliasing, no band-limiting — the
-   aliasing is period-correct), and the poly modes as the actual LFSRs: 4-bit, 5-bit and
-   9-bit maximal-length shift registers, clocked at the divided rate.
-4. Quantize volume to 16 levels and update it no faster than 60 Hz.
+3. Approximate the divide-by-2 and divide-by-6 modes with square waves. For
+   greater accuracy model the pulse and polynomial counters, including the
+   uneven duty cycle of the divide-by-31 tones.
+4. Quantize volume to 16 levels. For ordinary game effects update once per frame.
 
-In Web Audio, a `ScriptProcessor`/`AudioWorklet` running the LFSRs directly is both easier
+In Web Audio, an `AudioWorklet` running the LFSRs directly is both easier
 and more faithful than trying to assemble it from `OscillatorNode`s. Same for
 `AVAudioSourceNode` on Apple platforms.
 
@@ -265,11 +251,8 @@ export const TIA_NTSC = [
 ];
 ```
 
-Note the **luminance ramp runs down the columns, hue across the rows** — the opposite of
-most modern palette layouts. Practical consequence: picking "the same color, darker" is a
-column move and it's _reliable_, while picking a different hue at matched brightness is a
-row move. Real 2600 art leans hard on that: it shades by luminance within one hue, because
-that's the cheap, always-available operation.
+Each row holds a single hue. Move across columns for changes in luminance
+and down rows to change the hue at the same luminance code.
 
 ## Visual tells — what actually makes it read as a 2600
 
@@ -289,12 +272,12 @@ Ranked by how much each one does for you:
 4. **Sprite flicker.** Only two players exist. Games needing four objects show two per
    frame and alternate — **30 Hz flicker**, very visible, and universally accepted at the
    time. Reproduce it and people feel the machine immediately.
-5. **Only four colors on any horizontal line** — but different fours on different lines.
+5. **Four colors per line by default**, with a fresh choice on the next line.
    Objects at the same height therefore share a palette; objects at different heights
    don't have to.
 6. **Wide pixels** (§ PAR above).
-7. **The HMOVE comb** — black notches on the left 8 pixels of scanlines where objects
-   moved. Period-authentic for pre-~1980 titles, and a nice deliberate grubbiness.
+7. **The HMOVE comb** — black notches on the left 8 pixels after early HMOVE
+   strobes. Period-authentic for pre-~1980 titles, and a nice deliberate grubbiness.
 8. **Massive overscan crop.** Real sets cut a lot; games kept action well inside. Wide
    margins are correct, not lazy.
 
@@ -383,7 +366,7 @@ upscale of the element.
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 160×192 raster                                | **honour** — it's the foundation                                                                                                                                                              |
 | 1.6:1 pixel aspect                            | **honour**, always                                                                                                                                                                            |
-| 4 colors per scanline                         | **honour** — the highest-value single limit                                                                                                                                                   |
+| 4 colors with fixed registers                  | **honour** — the highest-value single limit                                                                                                                                                   |
 | playfield mirror symmetry                     | **honour** for environments; it's the strongest tell                                                                                                                                          |
 | 4-clock playfield chunks vs 1-clock sprites   | **honour** — nearly free, rarely done, very effective                                                                                                                                         |
 | 2 players / 2 missiles / 1 ball               | **fake** — draw as many objects as you like, but multiplex the _look_ with flicker                                                                                                            |
