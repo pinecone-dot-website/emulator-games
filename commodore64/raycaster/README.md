@@ -5,8 +5,8 @@ same starting point. This version casts 80 rays across a 72° field of view,
 with a striped sunset, two kinds of wall panels, a perspective grid, a live
 map and SID proximity sonar. The 6510 computes each view as you move.
 
-| Starting view | Further down the corridor |
-| --- | --- |
+| Starting view                                                                                     | Further down the corridor                                                                                  |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | ![Striped sun above the grid between a cyan pylon and a yellow wall](build/screenshots/start.png) | ![White pylons and a red wall framing the sunset, with the live map below](build/screenshots/corridor.png) |
 
 Captured in VirtualC64 on the PAL Commodore 64. [Compare the Atari 2600 version](../../atari-2600/raycaster/).
@@ -24,13 +24,13 @@ The second command opens the 16 KiB cartridge `build/beacon.crt` in VirtualC64
 on macOS. The same build also makes `build/beacon.prg`. Load that at its
 normal address and type `RUN` in BASIC. Both images support PAL and NTSC.
 
-| Action | Joystick in port 2 | C64 keyboard |
-| --- | --- | --- |
-| Walk forward / back | Up / down | W / S |
-| Turn left / right | Left / right | A / D |
-| Ping | Hold fire | Hold Space |
-| Strafe | Fire + left / right | Space + A / D |
-| Return to the start | | R |
+| Action              | Joystick in port 2  | C64 keyboard  |
+| ------------------- | ------------------- | ------------- |
+| Walk forward / back | Up / down           | W / S         |
+| Turn left / right   | Left / right        | A / D         |
+| Ping                | Hold fire           | Hold Space    |
+| Strafe              | Fire + left / right | Space + A / D |
+| Return to the start |                     | R             |
 
 Joystick input takes priority. The north-up map shows the player in yellow.
 HDG gives the compass bearing in degrees. RNG estimates the range ahead in

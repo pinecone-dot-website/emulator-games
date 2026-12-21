@@ -6,8 +6,8 @@ on the north side. Like [the NES engine](../../nes/nes-raycaster/), it casts a
 fan of grid rays and shades the walls by face and distance. This is a free-roaming
 graphics demo. There are no enemies or objectives.
 
-| Starting view | Further down the corridor |
-| --- | --- |
+| Starting view                                                                                      | Further down the corridor                                                                       |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | ![Sunset between two striped walls, with compass, map and range bars](build/screenshots/start.png) | ![A bright pillar on the left and a shadowed wall on the right](build/screenshots/corridor.png) |
 
 Captured in MAME on the NTSC Atari 2600. [Compare the Commodore 64 version](../../commodore64/raycaster/).
@@ -27,14 +27,14 @@ under this directory. Each is a 12 KiB headerless **CBS RAM Plus (FA)** cartridg
 Use the matching machine and video standard. In MAME the machines are `a2600`
 and `a2600p`. No system ROM is needed.
 
-| Joystick 1 or console | Action |
-| --- | --- |
-| Up / down | Walk forward / backward |
-| Left / right | Turn |
-| Fire | Hold for sonar. A closer wall produces a higher, faster ping. |
-| Fire + left / right | Strafe, taking priority over forward movement |
-| Game Select | Cycle three wall palettes |
-| Game Reset | Return to the starting position facing east |
+| Joystick 1 or console | Action                                                        |
+| --------------------- | ------------------------------------------------------------- |
+| Up / down             | Walk forward / backward                                       |
+| Left / right          | Turn                                                          |
+| Fire                  | Hold for sonar. A closer wall produces a higher, faster ping. |
+| Fire + left / right   | Strafe, taking priority over forward movement                 |
+| Game Select           | Cycle three wall palettes                                     |
+| Game Reset            | Return to the starting position facing east                   |
 
 The arrow points along your heading on the north-up map. The bright dot is
 your position. Each of the seven bars samples one ray, from left to right.
