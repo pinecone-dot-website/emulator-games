@@ -6,7 +6,18 @@ Homebrew games and graphics experiments for classic consoles, built as real ROMs
 - **[Genesis / Mega Drive](genesis/wacky-cart/)** — Wacky Cart: a first-person kart racer with four drivers, three tracks, AI opponents, and shaded model-rendered sprites.
 - **[Apple II](appleii/)** — [demo-raycasting](appleii/demo-raycasting/), a hi-res first-person raycaster proof of concept.
 - **[Atari 2600](atari-2600/raycaster/)** — Far Beacon, a 40-ray first-person maze with a live map and proximity sonar.
+- **[Commodore 64](commodore64/raycaster/)** — Far Beacon with 80 rays, a VIC-II sunset, a perspective floor grid and SID sonar.
 - **[Shared assets](shared/)** — resources shared between projects.
+
+## Far Beacon
+
+The same starting view on two machines.
+
+| [Atari 2600](atari-2600/raycaster/) · 40 rays | [Commodore 64](commodore64/raycaster/) · 80 rays |
+| --- | --- |
+| ![Striped walls and sunset in the Atari maze](atari-2600/raycaster/build/screenshots/start.png) | ![The same corridor with a setting sun and floor grid on the C64](commodore64/raycaster/build/screenshots/start.png) |
+
+## Build and play
 
 Each game has its own build instructions. To build and play Genesis Wacky Cart:
 
