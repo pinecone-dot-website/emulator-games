@@ -9,6 +9,16 @@ Homebrew games and graphics experiments for classic consoles, built as real ROMs
 - **[Commodore 64](commodore64/raycaster/)** — Far Beacon with 80 rays, a VIC-II sunset, a perspective floor grid and SID sonar.
 - **[Shared assets](shared/)** — resources shared between projects.
 
+## Far Beacon
+
+The same starting view on two machines.
+
+| [Atari 2600](atari-2600/raycaster/) · 40 rays | [Commodore 64](commodore64/raycaster/) · 80 rays |
+| --- | --- |
+| ![Striped walls and sunset in the Atari maze](atari-2600/raycaster/build/screenshots/start.png) | ![The same corridor with a setting sun and floor grid on the C64](commodore64/raycaster/build/screenshots/start.png) |
+
+## Build and play
+
 Each game has its own build instructions. To build and play Genesis Wacky Cart:
 
 ```sh

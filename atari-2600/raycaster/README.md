@@ -6,6 +6,12 @@ on the north side. Like [the NES engine](../../nes/nes-raycaster/), it casts a
 fan of grid rays and shades the walls by face and distance. This is a free-roaming
 graphics demo. There are no enemies or objectives.
 
+| Starting view | Further down the corridor |
+| --- | --- |
+| ![Sunset between two striped walls, with compass, map and range bars](build/screenshots/start.png) | ![A bright pillar on the left and a shadowed wall on the right](build/screenshots/corridor.png) |
+
+Captured in MAME on the NTSC Atari 2600. [Compare the Commodore 64 version](../../commodore64/raycaster/).
+
 ## Build and play
 
 From the repository root, with Make, Python 3, cc65 (ca65 and ld65) and MAME installed,

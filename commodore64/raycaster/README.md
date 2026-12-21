@@ -5,6 +5,12 @@ same starting point. This version casts 80 rays across a 72° field of view,
 with a striped sunset, two kinds of wall panels, a perspective grid, a live
 map and SID proximity sonar. The 6510 computes each view as you move.
 
+| Starting view | Further down the corridor |
+| --- | --- |
+| ![Striped sun above the grid between a cyan pylon and a yellow wall](build/screenshots/start.png) | ![White pylons and a red wall framing the sunset, with the live map below](build/screenshots/corridor.png) |
+
+Captured in VirtualC64 on the PAL Commodore 64. [Compare the Atari 2600 version](../../atari-2600/raycaster/).
+
 ## Play
 
 From the repository root, with Make, cc65 and Python 3 installed, run
