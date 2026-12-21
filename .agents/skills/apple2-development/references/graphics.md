@@ -67,7 +67,7 @@ A cycle budget for reference: a full-screen copy (7,680 `LDA abs,x / STA abs,x` 
 
 ## Double hi-res (enhanced IIe 128K, IIc, IIgs)
 
-560x192 monochrome or 140x192 with 16 colors. Each row interleaves aux and main memory: aux byte 0, main byte 0, aux byte 1, ... with 7 bits each, 4 bits per color pixel spanning byte boundaries. Turn it on with 80COL on (`sta $C00D`), AN3 off (`$C05E`), hi-res and graphics on; write aux memory through 80STORE + PAGE2 (`sta $C001`, then `$C055` selects aux for `$2000-$3FFF`) or RAMWRT. It is twice the memory and roughly twice the work of hi-res, and plain IIe or II+ machines cannot show it. Only choose it when the user targets 128K machines.
+560x192 monochrome or 140x192 with 16 colors. Each row interleaves aux and main memory: aux byte 0, main byte 0, aux byte 1, ... with 7 bits each, 4 bits per color pixel spanning byte boundaries. Turn it on with 80COL on (`sta $C00D`), AN3 off (`$C05E`), hi-res and graphics on; write aux memory through 80STORE + PAGE2 (`sta $C001`, then `$C055` selects aux for `$2000-$3FFF`) or RAMWRT. It is twice the memory and roughly twice the work of hi-res, and plain IIe or II+ machines cannot show it. Only choose it when the user targets 128K machines. For how Dazzle Draw and other period programs store DHGR pictures on disk, see `applesoft-graphics.md`.
 
 ## Fonts on hi-res
 

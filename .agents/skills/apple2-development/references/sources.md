@@ -1,6 +1,6 @@
 # Where to look
 
-Compiled 2026-12 from memory of the standard references, not fetched; check a link before quoting it to the user. Most of the Apple manuals below are scanned on archive.org and on the Asimov archive (https://www.apple.asimov.net/documentation/).
+Compiled 2026-12 from memory of the standard references, not fetched unless noted; check a link before quoting it to the user. Most of the Apple manuals below are scanned on archive.org and on the Asimov archive (https://www.apple.asimov.net/documentation/).
 
 ## Hardware and firmware
 
@@ -11,6 +11,7 @@ Compiled 2026-12 from memory of the standard references, not fetched; check a li
 ## Graphics and games
 
 - _Apple Graphics & Arcade Game Design_, Jeffrey Stanton (1982): hi-res layout, pre-shifted sprites, page flipping, collision, game loops. Written for exactly this job.
+- William H. DeWitt, _HiRes/Double HiRes Graphics for the Apple IIc and Apple II Family_ (Wiley, 1986): Applesoft hi-res, shape tables, Beagle Graphics `&` commands, picture converters. Fetched Dec 2026: https://archive.org/details/hdhgfta2c (text: https://archive.org/stream/hdhgfta2c/HiResDoubleHiResGraphics_djvu.txt). Condensed, with corrections, in `applesoft-graphics.md`; the rest of the book is 1986 software tours and how to photograph a monitor. The OCR garbles listings (`0` as `O`, `$` as `S`): check a page image, `https://archive.org/download/hdhgfta2c/page/n<N>_w900.jpg` (N is the printed page plus an offset that drifts: n59 is p. 46, n170 is p. 155; read the number printed on the scan), before trusting a number.
 - Roger Wagner, _Assembly Lines: The Complete Book_ (Softalk columns): 6502 on the Apple II from zero.
 
 ## Disks and operating systems
