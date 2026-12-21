@@ -1,4 +1,4 @@
-# Graphics: text, lo-res, hi-res, double hi-res
+# Graphics: text, lo-res, hi-res, double lo-res, double hi-res
 
 The video hardware reads a page of main RAM every frame. Mode switches (`hardware.md`) choose which page and how its bytes are interpreted. There are no sprites, no scrolling registers and no palette: moving anything means rewriting bytes.
 
@@ -68,6 +68,31 @@ A cycle budget for reference: a full-screen copy (7,680 `LDA abs,x / STA abs,x` 
 ## Double hi-res (enhanced IIe 128K, IIc, IIgs)
 
 560x192 monochrome or 140x192 with 16 colors. Each row interleaves aux and main memory: aux byte 0, main byte 0, aux byte 1, ... with 7 bits each, 4 bits per color pixel spanning byte boundaries. Turn it on with 80COL on (`sta $C00D`), AN3 off (`$C05E`), hi-res and graphics on; write aux memory through 80STORE + PAGE2 (`sta $C001`, then `$C055` selects aux for `$2000-$3FFF`) or RAMWRT. It is twice the memory and roughly twice the work of hi-res, and plain IIe or II+ machines cannot show it. Only choose it when the user targets 128K machines. For how Dazzle Draw and other period programs store DHGR pictures on disk, see `applesoft-graphics.md`.
+
+Everything below was checked in MAME (`apple2ee`, Dec 2026); `appleii/demo-double` is a working example of both double modes.
+
+**Color encoding.** A color pixel is 4 dots, first dot in bit 0, packed 7 dots to a byte (bit 7 unused) in the order aux, main, aux, main. The 4-bit value is the lo-res color number (list above) **rotated right one bit**: `(c >> 1) | ((c & 1) << 3)`. Unrotated numbers give the wrong colors, not garbage, so it is easy to miss:
+
+| Lo-res color | DHGR bits | Lo-res color  | DHGR bits | Lo-res color | DHGR bits | Lo-res color | DHGR bits |
+| ------------ | --------- | ------------- | --------- | ------------ | --------- | ------------ | --------- |
+| 0 black      | 0         | 4 dark green  | 2         | 8 brown      | 4         | 12 green     | 6         |
+| 1 magenta    | 8         | 5 grey        | A         | 9 orange     | C         | 13 yellow    | E         |
+| 2 dark blue  | 1         | 6 medium blue | 3         | 10 grey      | 5         | 14 aqua      | 7         |
+| 3 purple     | 9         | 7 light blue  | B         | 11 pink      | D         | 15 white     | F         |
+
+**Sprites.** Seven color pixels are exactly 4 bytes (2 aux, 2 main), so a sprite moving by single color pixels needs 7 shifted copies, and one that only moves vertically needs one. Store aux and main bytes as separate blocks. Keep a clean copy of the picture at `$4000` in both banks and write `(clean AND mask) OR sprite` to the screen once per byte: no flicker, and a transparent border on the sprite does the erasing.
+
+**Reading aux moves the code too.** RAMRD (`$C003`) switches all reads of `$0200-$BFFF`, instruction fetches included. Either copy the program to the same addresses in aux first (with RAMWRT, `$C005`), or stay with 80STORE + PAGE2, which switches only the screen pages. Zero page and the stack stay in main unless ALTZP is on, so keep loop variables there. With 80STORE on, PAGE2 decides the bank for `$2000-$3FFF` (only while HIRES is on) and `$0400-$07FF`, overriding RAMRD and RAMWRT.
+
+**Check for the memory.** A plain 80-column card has 1K of aux that repeats: with 80STORE, HIRES and PAGE2 on, write different values to `$2000` and `$2400` and read both back.
+
+## Double lo-res (80x48, 16 colors; same machines)
+
+Same switches as double hi-res, but with `$C056` (LORES): 80COL on, AN3 off (`$C05E`), graphics on. It uses the text page in both banks: 40 aux and 40 main bytes a row, aux column n on the left of main column n, low nibble on top as in lo-res. Reach aux through 80STORE + PAGE2.
+
+- **Aux bytes need the rotated color** (`(c >> 1) | ((c & 1) << 3)` in each nibble); main bytes use the normal lo-res number. Without the rotation, every other column is the wrong color.
+- A screen is 1,920 bytes, so full-screen effects are possible: the demo's 16-color plasma redraws everything about 9 times a second.
+- Blocks are nearly square, unlike lo-res's wide ones, so art keeps its shape.
 
 ## Fonts on hi-res
 

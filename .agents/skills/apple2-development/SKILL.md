@@ -1,6 +1,6 @@
 ---
 name: apple2-development
-description: Build homebrew Apple II games and programs (6502 assembly with ca65, or C with cc65's apple2 and apple2enh targets). Use when writing, building, debugging, or play-testing Apple II software; when asking about hi-res (HGR) or lo-res graphics, the text screen, soft switches ($C0xx), the keyboard latch, the speaker, paddles and buttons, page flipping, double hi-res, Applesoft BASIC graphics (HPLOT, DRAW/XDRAW, shape tables), vertical blank on the IIe/IIc/IIgs, the Mockingboard, DOS 3.3 or ProDOS disks, AppleSingle files, AppleCommander, or ld65 configs for the Apple II. Covers the macOS (Apple Silicon) toolchain, a ROM-free headless runner for smoke tests, and MAME.
+description: Build homebrew Apple II games and programs (6502 assembly with ca65, or C with cc65's apple2 and apple2enh targets). Use when writing, building, debugging, or play-testing Apple II software; when asking about hi-res (HGR) or lo-res graphics, the text screen, soft switches ($C0xx), the keyboard latch, the speaker, paddles and buttons, page flipping, double hi-res, double lo-res, Applesoft BASIC graphics (HPLOT, DRAW/XDRAW, shape tables), vertical blank on the IIe/IIc/IIgs, the Mockingboard, DOS 3.3 or ProDOS disks, AppleSingle files, AppleCommander, or ld65 configs for the Apple II. Covers the macOS (Apple Silicon) toolchain, a ROM-free headless runner for smoke tests, and MAME.
 ---
 
 # Apple II development
@@ -25,7 +25,7 @@ Also ask which machine they target if it matters: a plain II/II+ has no lowercas
 | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `references/toolchain-macos.md`    | Installing or running anything: cc65, the headless runner, AppleCommander, MAME and other emulators, art tools                                                                          |
 | `references/hardware.md`           | Models and CPUs, memory map, zero page, the soft-switch table, keyboard, buttons, paddles, language card, aux RAM                                                                       |
-| `references/graphics.md`           | Text, lo-res or hi-res layout and colors; row address tables; drawing and erasing sprites; page flipping; DHGR                                                                          |
+| `references/graphics.md`           | Text, lo-res or hi-res layout and colors; row address tables; drawing and erasing sprites; page flipping; DHGR and DLGR                                                                          |
 | `references/applesoft-graphics.md` | Applesoft BASIC graphics: HGR/HPLOT/HCOLOR, useful CALLs and POKEs, shape tables (format, DRAW/XDRAW, ROT, SCALE), picture slide shows, double hi-res picture file formats              |
 | `references/frame-and-timing.md`   | Pacing the game loop, vertical blank per model, cycle counting, speaker sound, the Mockingboard                                                                                         |
 | `references/c-and-cc65.md`         | Writing C: targets, configs, conio, TGI graphics, joystick driver, start address and HGR memory, Apple library calls (`get_ostype`, aux RAM via `em.h`; what 2.19 lacks), mixing in asm |
