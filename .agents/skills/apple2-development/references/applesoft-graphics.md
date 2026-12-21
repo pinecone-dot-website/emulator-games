@@ -115,6 +115,7 @@ Load each picture on the page not being shown, so the viewer never sees it paint
 ```
 
 - Save with `BSAVE PIC,A$2000,L$2000`. The same file loads on either page: give `A$4000` to override.
+- **DOS only sees the Ctrl-D at the start of a line.** If the last `PRINT` ended in `;`, `PRINT D$"BLOAD PIC"` just prints the text: no error, no picture. Do a bare `PRINT` first when unsure. Seen under DOS 3.3 in MAME (`appleii/demo-applesoft`).
 - Use `CHR$(4)`, not the invisible Ctrl-D typed between quotes that the book's listing uses: it is lost in any text copy.
 - On DOS 3.3, `L$1FF8` saves a sector per picture (33 rather than 34). It drops only the last 8 bytes, a screen hole.
 - A program that uses both pages must itself end below `$2000`. Put `LOMEM: 24576` (`$6000`) on its first line so its variables are stored above page 2.
